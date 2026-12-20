@@ -1,18 +1,45 @@
 .backdrop {
   position: fixed;
-  inset: 0;
+  /* Cap the overlay at the visual viewport (see useVisualViewportHeight). With
+     `inset: 0` the fixed element stretches to the *layout* viewport, which on
+     mobile browsers with top and bottom toolbars (Brave, Chrome) is taller
+     than the visible area — centering then pushed the modal's bottom under the
+     bottom bar. Explicit height + overflow-y keeps overflow scrollable. */
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 100vh;
+  height: 100dvh;
+  height: var(--omp-web-visual-height, 100dvh);
   z-index: 1000;
-  display: grid;
-  place-items: center;
+  display: flex;
   padding: 18px;
+  overflow-y: auto;
   background: color-mix(in srgb, #000 48%, transparent);
   backdrop-filter: blur(8px);
 }
 
 .window {
+  /* `margin: auto` centers the modal in the flex backdrop when it fits and
+     keeps it fully reachable via the backdrop's scroll when the viewport is
+     shorter than the modal (mobile address bar, on-screen keyboard, landmark
+     browser). An earlier grid `place-items: center` clipped the overflow with
+     nothing able to scroll it into view. */
+  margin: auto;
   width: min(1180px, calc(100vw - 36px));
+  /* Size against the browser's visual viewport (see useVisualViewportHeight):
+     dvh/svh resolve against the layout viewport, which on mobile browsers with
+     both a top and a bottom toolbar is taller than what the user can see, so
+     the modal's bottom slid under the bottom bar and out of reach. The vh and
+     dvh lines are pre-hydration fallbacks only. */
+  height: min(860px, calc(100vh - 36px));
   height: min(860px, calc(100dvh - 36px));
+  height: min(860px, calc(var(--omp-web-visual-height, 100dvh) - 36px));
   display: grid;
+  /* minmax(0, 1fr) caps the single implicit row at the window height. An auto
+     row sizes to content, so the sidebar's full nav list pushed the close rail
+     past the overflow:hidden clip on short (mobile) viewports. */
+  grid-template-rows: minmax(0, 1fr);
   grid-template-columns: 238px minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--border);
@@ -336,6 +363,19 @@
 .addServer { margin: 8px; height: 31px; border: 1px dashed var(--border); border-radius: 7px; background: transparent; color: var(--text-muted); cursor: pointer; font: 11px var(--font-mono); }
 .mcpEditor { min-width: 0; padding: 20px; }
 .editorHeader { display: flex; gap: 8px; margin-bottom: 14px; }
+.mcpFields { display: flex; flex-direction: column; gap: 14px; }
+.mcpField { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mcpFieldLabel { color: var(--text-dim); font: 700 10px/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; }
+.mcpListRows { display: flex; flex-direction: column; gap: 6px; }
+.mcpListRow { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mcpListRow .textInput:first-child { max-width: 220px; flex: 0 0 220px; }
+.rowRemove { width: 26px; height: 26px; flex: 0 0 auto; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; font-size: 15px; line-height: 1; }
+.rowRemove:hover { background: var(--bg-hover); color: var(--danger); }
+.addRow { align-self: flex-start; height: 27px; padding: 0 10px; border: 1px dashed var(--border); border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; font: 10px var(--font-mono); }
+.addRow:hover { background: var(--bg-hover); color: var(--text); }
+.mcpAdvanced { border-top: 1px solid var(--border); padding-top: 12px; }
+.advancedToggle { padding: 0; border: 0; background: transparent; color: var(--text-muted); cursor: pointer; font: 10px var(--font-mono); }
+.advancedToggle:hover { color: var(--text); }
 .jsonEditor { min-height: 290px; resize: vertical; padding: 12px; line-height: 1.55; }
 .readOnlyNotice { margin: -5px 0 10px; color: var(--text-dim); font: 10px var(--font-mono); }
 .jsonEditor:read-only, .textInput:read-only { background: var(--bg-subtle); color: var(--text-muted); cursor: default; }
@@ -354,7 +394,7 @@
 
 @media (max-width: 760px) {
   .backdrop { padding: 8px; }
-  .window { width: calc(100vw - 16px); height: calc(100dvh - 16px); grid-template-columns: 82px minmax(0, 1fr); border-radius: 10px; }
+  .window { width: calc(100vw - 16px); height: calc(100vh - 16px); height: calc(100dvh - 16px); height: calc(var(--omp-web-visual-height, 100dvh) - 16px); grid-template-columns: 82px minmax(0, 1fr); border-radius: 10px; }
   .brand { padding: 14px 6px 9px; text-align: center; }
   .eyebrow, .context, .searchWrap, .navLabel, .closeButton span:first-child { display: none; }
   .title { font-size: 12px; }
@@ -369,4 +409,7 @@
   .themeGrid { grid-template-columns: 1fr; }
   .mcpLayout { grid-template-columns: 1fr; }
   .mcpList { min-height: 180px; border-right: 0; border-bottom: 1px solid var(--border); }
+  .mcpListRow { flex-wrap: wrap; }
+  .mcpListRow .textInput:first-child { max-width: none; flex: 1 1 100%; }
+  .mcpListRow .textInput:nth-child(2) { flex: 1; }
 }

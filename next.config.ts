@@ -57,7 +57,11 @@ const nextConfig: NextConfig = {
   },
   // Allow the dev server to be reached over the loopback interface (the
   // browser tab connects to http://127.0.0.1:30141) and from LAN devices.
-  allowedDevOrigins: ["127.0.0.1", "192.168.*.*"],
+  allowedDevOrigins: [
+    "127.0.0.1",
+    "192.168.*.*",
+    ...(process.env.OMP_WEB_HOSTNAME ? [process.env.OMP_WEB_HOSTNAME] : []),
+  ],
   async headers() {
     return [
       {

@@ -14,6 +14,7 @@ import type {
   McpScopeConfig,
   McpServerConfig,
   McpServerEntry,
+  McpTransport,
   SettingsField,
   SettingsResponse,
   SettingsValue,
@@ -22,6 +23,9 @@ import type {
 import styles from "./SettingsConfig.module.css";
 
 type SettingsSection = "models" | "themes" | "skills" | "plugins" | "mcp" | "access" | `settings:${string}`;
+
+/** MCP config keys with a dedicated form control; everything else is advanced JSON. */
+const MCP_FORM_KEYS = new Set(["type", "command", "args", "env", "cwd", "url", "headers", "timeout"]);
 
 interface SettingsConfigProps {
   cwd?: string | null;
@@ -355,8 +359,17 @@ function McpSettings({ cwd, sessionId, runtimeId, onRuntimeIdentity, onReloaded 
   const [data, setData] = useState<McpConfigResponse | null>(null);
   const [scope, setScope] = useState<"user" | "project">("user");
   const [selected, setSelected] = useState(0);
-  const [json, setJson] = useState("");
   const [name, setName] = useState("");
+  const [transport, setTransport] = useState<McpTransport>("stdio");
+  const [command, setCommand] = useState("");
+  const [args, setArgs] = useState<string[]>([]);
+  const [envRows, setEnvRows] = useState<Array<[string, string]>>([]);
+  const [workingDir, setWorkingDir] = useState("");
+  const [url, setUrl] = useState("");
+  const [headersRows, setHeadersRows] = useState<Array<[string, string]>>([]);
+  const [timeout, setTimeout] = useState("");
+  const [advancedJson, setAdvancedJson] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState<string | null>(null);
@@ -377,7 +390,64 @@ function McpSettings({ cwd, sessionId, runtimeId, onRuntimeIdentity, onReloaded 
   useEffect(() => { void load(); }, [load]);
   const currentScope: McpScopeConfig | null = data ? (scope === "user" ? data.user : data.project) : null;
   const server = currentScope?.servers[selected] ?? null;
-  useEffect(() => { setName(server?.name ?? ""); setJson(server ? JSON.stringify(server.config, null, 2) : ""); }, [server]);
+  // Form fields promoted out of the JSON editor. `auth`/`oauth` and any keys
+  // without a dedicated control stay editable as JSON in the advanced section.
+  useEffect(() => {
+    if (!server) return;
+    const config = server.config;
+    setName(server.name);
+    setTransport(config.type ?? (config.command ? "stdio" : config.url ? "http" : "stdio"));
+    setCommand(config.command ?? "");
+    setArgs(config.args ?? []);
+    setEnvRows(Object.entries(config.env ?? {}));
+    setWorkingDir(config.cwd ?? "");
+    setUrl(config.url ?? "");
+    setHeadersRows(Object.entries(config.headers ?? {}));
+    setTimeout(config.timeout !== undefined ? String(config.timeout) : "");
+    const advanced = Object.fromEntries(Object.entries(config).filter(([key]) => !MCP_FORM_KEYS.has(key)));
+    setAdvancedJson(Object.keys(advanced).length ? JSON.stringify(advanced, null, 2) : "");
+    setAdvancedOpen(false);
+  }, [server]);
+
+  const buildConfigFromForm = (): { config: McpServerConfig; error?: string } => {
+    const config: McpServerConfig = { type: transport };
+    if (transport === "stdio") {
+      if (!command.trim()) return { config, error: "stdio transport requires a command" };
+      config.command = command.trim();
+      const cleanedArgs = args.map((arg) => arg.trim()).filter(Boolean);
+      if (cleanedArgs.length) config.args = cleanedArgs;
+      const cleanedEnv = Object.fromEntries(envRows.filter(([key]) => key.trim()).map(([key, value]) => [key.trim(), value]));
+      if (Object.keys(cleanedEnv).length) config.env = cleanedEnv;
+      if (workingDir.trim()) config.cwd = workingDir.trim();
+    } else {
+      if (!url.trim()) return { config, error: `${transport} transport requires a URL` };
+      config.url = url.trim();
+      const cleanedHeaders = Object.fromEntries(headersRows.filter(([key]) => key.trim()).map(([key, value]) => [key.trim(), value]));
+      if (Object.keys(cleanedHeaders).length) config.headers = cleanedHeaders;
+    }
+    if (timeout.trim()) {
+      const parsed = Number(timeout);
+      if (!Number.isFinite(parsed) || parsed < 0) return { config, error: "timeout must be a non-negative number" };
+      config.timeout = parsed;
+    }
+    if (advancedJson.trim()) {
+      let advanced: Record<string, unknown>;
+      try {
+        advanced = JSON.parse(advancedJson) as Record<string, unknown>;
+      } catch {
+        return { config, error: "Advanced JSON is not valid" };
+      }
+      if (!advanced || typeof advanced !== "object" || Array.isArray(advanced)) {
+        return { config, error: "Advanced JSON must be an object" };
+      }
+      // The advanced section is for keys without a form control; form keys
+      // typed back in are ignored so the visible fields stay authoritative.
+      for (const [key, value] of Object.entries(advanced)) {
+        if (!MCP_FORM_KEYS.has(key)) config[key as keyof McpServerConfig] = value as never;
+      }
+    }
+    return { config };
+  };
 
   const updateServers = (servers: McpScopeConfig["servers"]) => {
     setData((current) => {
@@ -391,12 +461,17 @@ function McpSettings({ cwd, sessionId, runtimeId, onRuntimeIdentity, onReloaded 
     const updated = server?.editable === false
       ? servers
       : servers.map((item, index) => index === selected
-        ? { ...item, name, config: JSON.parse(json) as McpServerConfig }
+        ? { ...item, name, config: buildConfigFromForm().config }
         : item);
     return updated.filter((item) => item.editable !== false).map(({ name: serverName, config }) => ({ name: serverName, config }));
   };
   const save = async () => {
     if (!currentScope) return;
+    const built = buildConfigFromForm();
+    if (built.error) {
+      setError(built.error);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -504,7 +579,87 @@ function McpSettings({ cwd, sessionId, runtimeId, onRuntimeIdentity, onReloaded 
                     {server.editable !== false && <button type="button" className={styles.dangerButton} onClick={removeServer}>Delete</button>}
                   </div>
                   {server.editable === false && <div className={styles.readOnlyNotice}>Configuration read-only · managed by {server.source?.provider ?? "an external provider"}. Status can be changed from the server list.</div>}
-                  <textarea className={styles.jsonEditor} value={json} readOnly={server.editable === false} spellCheck={false} onChange={(event) => setJson(event.target.value)} />
+                  <div className={styles.mcpFields}>
+                    <div className={styles.mcpField}>
+                      <span className={styles.mcpFieldLabel}>Transport</span>
+                      <select className={styles.select} disabled={server.editable === false} value={transport} onChange={(event) => setTransport(event.target.value as McpTransport)}>
+                        <option value="stdio">stdio (local command)</option>
+                        <option value="http">http (streamable)</option>
+                        <option value="sse">sse</option>
+                      </select>
+                    </div>
+                    {transport === "stdio" ? (
+                      <>
+                        <div className={styles.mcpField}>
+                          <span className={styles.mcpFieldLabel}>Command</span>
+                          <input className={styles.textInput} value={command} readOnly={server.editable === false} onChange={(event) => setCommand(event.target.value)} placeholder="npx -y @modelcontextprotocol/server-…" />
+                        </div>
+                        <div className={styles.mcpField}>
+                          <span className={styles.mcpFieldLabel}>Args</span>
+                          <div className={styles.mcpListRows}>
+                            {args.map((arg, index) => (
+                              <div key={`arg-${index}`} className={styles.mcpListRow}>
+                                <input className={styles.textInput} value={arg} readOnly={server.editable === false} onChange={(event) => setArgs((rows) => rows.map((row, rowIndex) => (rowIndex === index ? event.target.value : row)))} placeholder="--argument" />
+                                {server.editable !== false && <button type="button" className={styles.rowRemove} aria-label="Remove argument" onClick={() => setArgs((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}>×</button>}
+                              </div>
+                            ))}
+                            {server.editable !== false && <button type="button" className={styles.addRow} onClick={() => setArgs((rows) => [...rows, ""])}>+ Add argument</button>}
+                          </div>
+                        </div>
+                        <div className={styles.mcpField}>
+                          <span className={styles.mcpFieldLabel}>Environment</span>
+                          <div className={styles.mcpListRows}>
+                            {envRows.map(([key, value], index) => (
+                              <div key={`env-${index}`} className={styles.mcpListRow}>
+                                <input className={styles.textInput} value={key} readOnly={server.editable === false} placeholder="KEY" onChange={(event) => setEnvRows((rows) => rows.map((row, rowIndex) => (rowIndex === index ? [event.target.value, row[1]] : row)))} />
+                                <input className={styles.textInput} value={value} readOnly={server.editable === false} placeholder="value" onChange={(event) => setEnvRows((rows) => rows.map((row, rowIndex) => (rowIndex === index ? [row[0], event.target.value] : row)))} />
+                                {server.editable !== false && <button type="button" className={styles.rowRemove} aria-label="Remove environment variable" onClick={() => setEnvRows((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}>×</button>}
+                              </div>
+                            ))}
+                            {server.editable !== false && <button type="button" className={styles.addRow} onClick={() => setEnvRows((rows) => [...rows, ["", ""]])}>+ Add environment variable</button>}
+                          </div>
+                        </div>
+                        <div className={styles.mcpField}>
+                          <span className={styles.mcpFieldLabel}>Working directory</span>
+                          <input className={styles.textInput} value={workingDir} readOnly={server.editable === false} onChange={(event) => setWorkingDir(event.target.value)} placeholder="optional: directory the command runs in" />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className={styles.mcpField}>
+                          <span className={styles.mcpFieldLabel}>URL</span>
+                          <input className={styles.textInput} value={url} readOnly={server.editable === false} onChange={(event) => setUrl(event.target.value)} placeholder="https://mcp.example.com/mcp" />
+                        </div>
+                        <div className={styles.mcpField}>
+                          <span className={styles.mcpFieldLabel}>Headers</span>
+                          <div className={styles.mcpListRows}>
+                            {headersRows.map(([key, value], index) => (
+                              <div key={`header-${index}`} className={styles.mcpListRow}>
+                                <input className={styles.textInput} value={key} readOnly={server.editable === false} placeholder="Header-Name" onChange={(event) => setHeadersRows((rows) => rows.map((row, rowIndex) => (rowIndex === index ? [event.target.value, row[1]] : row)))} />
+                                <input className={styles.textInput} value={value} readOnly={server.editable === false} placeholder="value" onChange={(event) => setHeadersRows((rows) => rows.map((row, rowIndex) => (rowIndex === index ? [row[0], event.target.value] : row)))} />
+                                {server.editable !== false && <button type="button" className={styles.rowRemove} aria-label="Remove header" onClick={() => setHeadersRows((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}>×</button>}
+                              </div>
+                            ))}
+                            {server.editable !== false && <button type="button" className={styles.addRow} onClick={() => setHeadersRows((rows) => [...rows, ["", ""]])}>+ Add header</button>}
+                          </div>
+                        </div>
+                      </>
+                    )}
+                    <div className={styles.mcpField}>
+                      <span className={styles.mcpFieldLabel}>Timeout (ms)</span>
+                      <input className={styles.numberInput} value={timeout} readOnly={server.editable === false} onChange={(event) => setTimeout(event.target.value)} placeholder="optional, e.g. 30000" inputMode="numeric" />
+                    </div>
+                    {advancedJson.trim() || server.editable !== false ? (
+                      <div className={styles.mcpAdvanced}>
+                        <button type="button" className={styles.advancedToggle} onClick={() => setAdvancedOpen((open) => !open)} aria-expanded={advancedOpen}>
+                          {advancedOpen ? "▾" : "▸"} Advanced: auth, oauth & raw config
+                        </button>
+                        {advancedOpen && (
+                          <textarea className={styles.jsonEditor} value={advancedJson} readOnly={server.editable === false} spellCheck={false} placeholder='{ "auth": { "type": "apikey", … } }' onChange={(event) => setAdvancedJson(event.target.value)} />
+                        )}
+                      </div>
+                    ) : null}
+                  </div>
                   <div className={styles.editorActions}>
                     <div>
                       {error && <div className={styles.error}>{error}</div>}
