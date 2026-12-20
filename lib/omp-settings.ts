@@ -8,9 +8,28 @@ import { orderedSettings } from "@oh-my-pi/pi-coding-agent/config/all-settings";
 import { type AnySetting, lookup } from "@oh-my-pi/pi-coding-agent/config/registry";
 import { cfgSkills, type SkillsSettings } from "@oh-my-pi/pi-coding-agent/extensibility/settings";
 import type { Settings } from "@oh-my-pi/pi-coding-agent";
-import type { AnyUiMetadata, SettingTab } from "@oh-my-pi/pi-tui/overlays/settings-defs";
+import type { SettingTab } from "@oh-my-pi/pi-coding-agent/config/settings-defs";
+import type { AnyUiMetadata } from "@oh-my-pi/pi-coding-agent/config/settings-defs";
 
-export { SETTING_TABS, TAB_GROUPS, TAB_METADATA, type SettingTab } from "@oh-my-pi/pi-tui/overlays/settings-defs";
+/**
+ * omp 19 dropped the tab label metadata (`TAB_METADATA`) from its settings
+ * schema, so the browser keeps the display labels itself. The tab ids and
+ * group order still come from omp's own `SETTING_TABS` / `TAB_GROUPS`.
+ */
+export const TAB_LABELS: Record<SettingTab, string> = {
+  appearance: "Appearance",
+  model: "Model",
+  interaction: "Interaction",
+  context: "Context",
+  memory: "Memory",
+  files: "Files",
+  shell: "Shell",
+  tools: "Tools",
+  tasks: "Tasks",
+  providers: "Providers",
+};
+
+export { SETTING_TABS, TAB_GROUPS, type SettingTab } from "@oh-my-pi/pi-coding-agent/config/settings-defs";
 
 export type SettingPath = string;
 

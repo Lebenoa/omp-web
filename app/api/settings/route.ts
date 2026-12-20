@@ -9,7 +9,7 @@ import {
   isCredential,
   SETTING_TABS,
   TAB_GROUPS,
-  TAB_METADATA,
+  TAB_LABELS,
   findSetting,
   getSetting,
   isSettingConfigured,
@@ -156,7 +156,7 @@ export async function GET(req: Request) {
     }
 
     const response: SettingsResponse = {
-      tabs: SETTING_TABS.map((id) => ({ id, label: TAB_METADATA[id].label, groups: [...TAB_GROUPS[id]] })),
+      tabs: SETTING_TABS.map((id) => ({ id, label: TAB_LABELS[id], groups: [...TAB_GROUPS[id]] })),
       fields,
       availableThemes,
       theme,

@@ -235,13 +235,18 @@ See `docs/project-trust.md`.
 `omp` resolves both files before it creates a session and passes them as
 `customSystemPrompt` / `appendSystemPrompt`. `startRpcSession()` builds its own
 options, so `lib/session-system-prompt.ts` does the same for the browser: omp's
-`findConfigFile` (never a hand-rolled lookup) project-first then user-level,
-`resolvePromptInput` to read it, and omp's `applyResolvedSystemPromptInputs` to
-set the fields — so the text goes through the same templates the CLI renders it
-with. Every lookup is bound to the session's cwd, because the CLI's default
-(`getProjectDir()`) is the server's own directory here, not the project's.
-Project-local prompt files load for untrusted projects too: they are data, like
-skills and rules (`docs/project-trust.md`).
+`discoverSystemPromptOverride` (SYSTEM.md) and `findConfigFile`
+(APPEND_SYSTEM.md, project-first then user-level) — never a hand-rolled lookup —
+then `resolvePromptInput` to read it, and sets `customSystemPrompt` /
+`appendSystemPrompt` directly (omp 19 removed the `applyResolvedSystemPromptInputs`
+helper it used to call) — so the text goes through the same templates the CLI
+renders it with. Every lookup is bound to the session's cwd, because the CLI's
+default (`getProjectDir()`) is the server's own directory here, not the
+project's. omp 19 also dropped the `.claude`/`.codex`/`.gemini` config roots from
+prompt-file discovery: SYSTEM.md now comes from `.omp` walk-up plus
+`.agent`/`.agents` (project walk-up and user home), APPEND_SYSTEM.md from `.omp`
+and the agent dir. Project-local prompt files load for untrusted projects too:
+they are data, like skills and rules (`docs/project-trust.md`).
 
 ### SSE reconnect on page refresh mid-stream
 On `ChatWindow` mount, `GET /api/agent/[id]` is called. If `state.isStreaming === true`, SSE is reconnected automatically. `thinkingLevel` and `isCompacting` are also synced from this response.

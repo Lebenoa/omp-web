@@ -1,15 +1,16 @@
 import { getSetting } from "@/lib/omp-settings";
-import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-tui/thinking";
+import type { ConfiguredThinkingLevel } from "@oh-my-pi/pi-coding-agent/utils/render-utils";
 import {
-  applyResolvedSystemPromptInputs,
   createAgentSession,
   type CreateAgentSessionOptions,
   discoverSessionExtensionPaths,
   getAgentDir,
   initTheme,
   SessionManager,
-  Theme,
 } from "@oh-my-pi/pi-coding-agent";
+import { KeybindingsManager } from "@oh-my-pi/pi-coding-agent";
+import { PLAIN_THEME } from "@oh-my-pi/pi-tui/theme/plain";
+import type { ExtensionTheme } from "@oh-my-pi/pi-coding-agent/extensibility/extensions/render-types";
 import { buildAvailableSlashCommands } from "@oh-my-pi/pi-coding-agent/slash-commands/available-commands";
 import { BUILTIN_SLASH_COMMAND_DEFS } from "@oh-my-pi/pi-coding-agent/slash-commands/builtin-registry";
 import { executeAcpBuiltinSlashCommand, type AcpBuiltinSlashCommandResult } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
@@ -20,7 +21,6 @@ import {
   readRpcSubagentTranscript,
   RpcSubagentRegistry,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-subagents";
-import { KeybindingsManager as TuiKeybindingsManager, TUI_KEYBINDINGS } from "@oh-my-pi/pi-tui";
 import { randomUUID } from "crypto";
 import { existsSync, realpathSync, writeFileSync } from "fs";
 import { resolve } from "path";
@@ -149,34 +149,15 @@ const CODING_TOOL_NAMES: Record<string, true> = Object.fromEntries(
 );
 
 // Extensions require a complete Theme, while the web UI applies its own styling.
-class PlainTextTheme extends Theme {
-  constructor() {
-    super(
-      { thinkingXhigh: "" } as ConstructorParameters<typeof Theme>[0],
-      {} as ConstructorParameters<typeof Theme>[1],
-      "truecolor",
-      "unicode",
-      {},
-    );
-  }
-
-  override fg(...[, text]: Parameters<Theme["fg"]>): string { return text; }
-  override bg(...[, text]: Parameters<Theme["bg"]>): string { return text; }
-  override bold(text: string): string { return text; }
-  override italic(text: string): string { return text; }
-  override underline(text: string): string { return text; }
-  override inverse(text: string): string { return text; }
-  override strikethrough(text: string): string { return text; }
-  override getFgAnsi(): string { return ""; }
-  override getBgAnsi(): string { return ""; }
-  override getThinkingBorderColor(): (text: string) => string {
-    return (text) => text;
-  }
-  override getBashModeBorderColor(): (text: string) => string { return (text) => text; }
-}
-
-const PLAIN_TEXT_THEME = new PlainTextTheme();
-const CUSTOM_UI_KEYBINDINGS = new TuiKeybindingsManager(TUI_KEYBINDINGS);
+const PLAIN_TEXT_THEME: ExtensionTheme = {
+  ...PLAIN_THEME,
+  bold: (text) => text,
+  italic: (text) => text,
+  underline: (text) => text,
+  strikethrough: (text) => text,
+  inverse: (text) => text,
+};
+const CUSTOM_UI_KEYBINDINGS = KeybindingsManager.inMemory();
 
 function withExtensionTools(session: AgentSessionLike, toolNames: string[]): string[] {
   if (toolNames.length === 0) return [];
@@ -1828,7 +1809,7 @@ export async function startRpcSession(
 
   const starting = (async () => {
     // Some extensions access the SDK's global theme even outside the terminal UI.
-    await initTheme(false);
+    initTheme();
     const agentDir = getAgentDir();
     const sessionManager = sessionFile
       ? await SessionManager.open(sessionFile, undefined)
@@ -1894,9 +1875,10 @@ export async function startRpcSession(
         ...(toolsOption !== undefined ? { toolNames: toolsOption, restrictToolNames: true } : {}),
         ...(untrusted ?? {}),
       };
-      // omp's own applier, so a prompt file goes through the same templates the
-      // CLI renders it with instead of overwriting the whole system prompt.
-      applyResolvedSystemPromptInputs(sessionOptions, systemPrompts.systemPrompt, systemPrompts.appendPrompt);
+      // Same fields omp's (removed) `applyResolvedSystemPromptInputs` helper set:
+      // the prompt text already went through omp's templates when resolved.
+      if (systemPrompts.systemPrompt !== undefined) sessionOptions.customSystemPrompt = systemPrompts.systemPrompt;
+      if (systemPrompts.appendPrompt) sessionOptions.appendSystemPrompt = systemPrompts.appendPrompt;
       const { session: inner, eventBus, setToolUIContext } = await createAgentSession(sessionOptions);
 
       const persistedPreferences = await persistExplicitStartupPreferences(

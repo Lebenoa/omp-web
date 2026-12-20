@@ -1,18 +1,18 @@
 import { findConfigFile } from "@oh-my-pi/pi-coding-agent/config";
-import { resolvePromptInput } from "@oh-my-pi/pi-coding-agent/system-prompt";
+import { discoverSystemPromptOverride, resolvePromptInput } from "@oh-my-pi/pi-coding-agent/system-prompt";
 
 /**
  * `SYSTEM.md` / `APPEND_SYSTEM.md` resolution for omp-web sessions.
  *
  * The `omp` CLI resolves both files before it creates a session — project-local
- * first (`.omp/`, `.claude/`, `.codex/`, `.gemini/`), then user-level
- * (`~/.omp/agent/`, …) — and hands the text to `createAgentSession` as
+ * first, then user-level — and hands the text to `createAgentSession` as
  * `customSystemPrompt` / `appendSystemPrompt`. omp-web builds its own session
  * options in `lib/rpc-manager.ts`, so a browser session used to silently drop
  * every prompt file the same user gets in the terminal (issue #28).
  *
- * The lookup itself is omp's own `findConfigFile`, not a re-implementation, so
- * the config roots and their precedence cannot drift from the CLI's. Two things
+ * The lookups are omp's own — `discoverSystemPromptOverride` for `SYSTEM.md`
+ * and `findConfigFile` for `APPEND_SYSTEM.md`, never hand-rolled — so the
+ * config roots and their precedence cannot drift from the CLI's. Two things
  * differ, both forced by serving many projects from one process:
  *
  * - The CLI resolves against `getProjectDir()`, i.e. the directory `omp` was
@@ -50,9 +50,18 @@ function discoverPromptFile(fileName: string, cwd: string): string | undefined {
  * omp's default prompt.
  */
 export async function resolveSessionSystemPrompts(cwd: string): Promise<ResolvedSessionSystemPrompts> {
-  const [systemPrompt, appendPrompt] = await Promise.all([
-    resolvePromptInput(discoverPromptFile("SYSTEM.md", cwd), "system prompt"),
+  // omp 19 resolves SYSTEM.md through the capability discovery the CLI uses
+  // (`discoverSystemPromptOverride`): `.omp` nearest project config dir,
+  // `.agent`/`.agents` walk-up and user home. The old `.claude`/`.codex`/
+  // `.gemini` roots no longer participate. Kind "template" (a
+  // `SYSTEM_TEMPLATE.md`) has no omp-web counterpart, so only literal text is
+  // carried — the same contract as before, minus the retired roots.
+  const [override, appendPrompt] = await Promise.all([
+    discoverSystemPromptOverride(cwd),
     resolvePromptInput(discoverPromptFile("APPEND_SYSTEM.md", cwd), "append system prompt"),
   ]);
-  return { systemPrompt, appendPrompt };
+  return {
+    systemPrompt: override?.kind === "text" ? override.content : undefined,
+    appendPrompt,
+  };
 }
