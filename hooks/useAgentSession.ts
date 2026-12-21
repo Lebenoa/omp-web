@@ -925,8 +925,18 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         if (!mountedRef.current || sessionIdRef.current !== sid) throw new Error("Session is no longer active");
         const stale = followRuntimeState(state.state, sid, requestedRuntimeId);
         if (!stale && !state.running) {
-          if (!state.state?.sessionId) throw new Error("Runtime identity expired; reopen the intended session");
-          runtimeIdRef.current = null;
+          if (!state.state?.sessionId) {
+            // The handle died without a continuation record (server restart,
+            // not idle shutdown), so the server cannot translate it back to a
+            // transcript. Retry with the transcript id this tab already holds
+            // — exactly what sendAgentCommand does after `runtime_expired` —
+            // instead of demanding a manual reopen. followSessionIdentity
+            // retires the stale SSE binding and continuation memory;
+            // connectEvents below starts a fresh runtime for that id.
+            followSessionIdentity(sessionIdRef.current ?? sid, null);
+          } else {
+            runtimeIdRef.current = null;
+          }
         }
         sid = sessionIdRef.current ?? sid;
       }

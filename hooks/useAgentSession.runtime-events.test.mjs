@@ -180,6 +180,32 @@ for (const initialId of ["a", "b"]) {
   });
 }
 
+test("a restart-dead handle with no continuation record falls back to the tab's transcript id", async () => {
+  const h = harness({ sessionId: "b", runtimeId: "runtime:r1" });
+  const old = await openRuntime(h, "b", "runtime:r1");
+  // Server restart: GET answers running:false with NO state.sessionId — the
+  // runtime→transcript translation map died with the process.
+  h.replies.push(response({ running: false }));
+  const ensuring = track(h.ensureEventsConnected("b"));
+  await tick();
+  assert.equal(old.readyState, 2, "the dead handle's source must be retired");
+  assert.deepEqual(
+    h.effects.filter(([kind]) => kind === "identity"),
+    [["identity", "b", null]],
+    "fallback must follow the tab's own transcript id with a null runtime",
+  );
+  assert.deepEqual(h.effects.filter(([kind]) => kind === "clear"), [[undefined, "runtime:r1"]].map((pair) => ["clear", ...pair]));
+  assert.equal(h.bindings.runtimeIdRef.current, null);
+  const replacement = h.sources.at(-1);
+  assert.equal(replacement.url, "/api/agent/b/events");
+  replacement.open();
+  replacement.frame({ type: "connected", sessionId: "b", runtimeId: "runtime:r2" });
+  await tick();
+  assert.equal(ensuring.status, "fulfilled", "fallback must complete a fresh handshake, not throw");
+  assert.equal(h.bindings.runtimeIdRef.current, "runtime:r2");
+  assert.equal(h.bindings.eventSourceRef.current, replacement);
+});
+
 for (const initialId of ["a", "b"]) {
   test(`expiry ${initialId}→b settles an old pending handshake immediately`, async () => {
     const h = harness({ sessionId: initialId });
