@@ -63,31 +63,6 @@ export function clearEffortMap<T extends ThinkingEntry>(model: T): T {
   return { ...model, thinking };
 }
 
-/**
- * omp-web once wrote a `thinkingLevelMap` model key that omp's schema never
- * had — the real field is `thinking.effortMap`. Translate on save so stale
- * keys are repaired instead of piling up as dead config the runtime warns
- * about and ignores. Legacy `null` values ("disabled") and the `off` tier
- * (not an effort in omp's vocabulary) have no effortMap equivalent and are
- * dropped; an existing `thinking` block keeps its mode, efforts and map.
- */
-export function migrateThinkingLevelMap<T extends ThinkingEntry & Record<string, unknown>>(model: T): T {
-  const legacy = model.thinkingLevelMap;
-  if (!legacy || typeof legacy !== "object" || Array.isArray(legacy)) return model;
-  const rest: T = { ...model };
-  delete rest.thinkingLevelMap;
-  const entries = Object.entries(legacy as Record<string, unknown>).filter(
-    ([level, value]) => level !== "off" && typeof value === "string" && value.length > 0,
-  ).map(([level, value]) => [level, value as string] as const);
-  if (!entries.length) return rest;
-  const thinking: ThinkingBlockInput = rest.thinking && typeof rest.thinking === "object"
-    ? { ...(rest.thinking as ThinkingBlockInput) }
-    : { mode: "effort", efforts: [...THINKING_EFFORT_LEVELS] };
-  thinking.effortMap = { ...(thinking.effortMap ?? {}), ...Object.fromEntries(entries) };
-  rest.thinking = thinking;
-  return rest;
-}
-
 export function setCompatBool<T extends CompatEntry>(entry: T, key: string, value: boolean): T {
   return {
     ...entry,

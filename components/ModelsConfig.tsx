@@ -11,7 +11,6 @@ import { openExternal } from "@/lib/open-external";
 import {
   clearEffortMap,
   effectiveEffortMap,
-  migrateThinkingLevelMap,
   serializeHeaderRows,
   setCompatBool,
   setEffortMapEntry,
@@ -1889,28 +1888,10 @@ export function ModelsConfig({ cwd, onClose, embedded = false, onModelsChanged }
     setSaveError(null);
     setSavedOk(false);
     try {
-      // Repair dead `thinkingLevelMap` keys left by earlier builds into omp's
-      // real `thinking.effortMap` field before persisting.
-      const migrated: typeof config = {
-        ...config,
-        providers: Object.fromEntries(Object.entries(config.providers ?? {}).map(([name, provider]) => [
-          name,
-          {
-            ...provider,
-            models: provider.models?.map((m) => migrateThinkingLevelMap(m as ModelEntry & Record<string, unknown>)) as ModelEntry[],
-            modelOverrides: provider.modelOverrides
-              ? Object.fromEntries(Object.entries(provider.modelOverrides).map(([id, override]) => [
-                id,
-                override && typeof override === "object" ? migrateThinkingLevelMap(override as Record<string, unknown>) : override,
-              ]))
-              : undefined,
-          },
-        ])),
-      };
       const res = await fetch("/api/models-config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(migrated),
+        body: JSON.stringify(config),
       });
       const d = await res.json() as { success?: boolean; error?: string };
       if (!res.ok || d.error) setSaveError(d.error ?? `HTTP ${res.status}`);

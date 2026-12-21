@@ -7,7 +7,6 @@ const jiti = createJiti(import.meta.url, { tsconfigPaths: true });
 const {
   clearEffortMap,
   effectiveEffortMap,
-  migrateThinkingLevelMap,
   serializeHeaderRows,
   setCompatBool,
   setEffortMapEntry,
@@ -41,8 +40,8 @@ test("custom model config exposes model headers and compat toggles", () => {
   assert.match(source, /setCompatBool\(model, "supportsReasoningEffort", v\)/);
   // The effort map editor is bound to thinking.effortMap, not the dead key.
   assert.match(source, /ThinkingEffortMapEditor/);
-  // The dead `thinkingLevelMap` key survives only in the migration comment;
-  // no type declaration, editor binding or state write may reference it.
+  // The dead `thinkingLevelMap` key has no type declaration, editor binding
+  // or state write anywhere in the component.
   assert.doesNotMatch(source, /thinkingLevelMap\?|set\("thinkingLevelMap"|value=\{model\.thinkingLevelMap\}/);
 });
 
@@ -86,32 +85,10 @@ test("clearEffortMap removes overrides without touching the rest of the block", 
   assert.deepEqual(clearEffortMap({ id: "m" }), { id: "m" });
 });
 
-test("migrateThinkingLevelMap repairs the dead key into thinking.effortMap", () => {
-  const migrated = migrateThinkingLevelMap({ id: "m", thinkingLevelMap: { low: "compact", high: "deep" } });
-  assert.equal(migrated.thinkingLevelMap, undefined);
-  assert.deepEqual(migrated.thinking.effortMap, { low: "compact", high: "deep" });
-  assert.equal(migrated.thinking.mode, "effort");
-});
-
-test("migrateThinkingLevelMap drops tiers omp cannot express", () => {
-  // `off` is not an effort; `null` meant "disabled" and has no wire equivalent.
-  const migrated = migrateThinkingLevelMap({ id: "m", thinkingLevelMap: { off: null, medium: null, high: "hi" } });
-  assert.deepEqual(migrated.thinking.effortMap, { high: "hi" });
-});
-
-test("migrateThinkingLevelMap merges into an existing thinking block", () => {
-  const migrated = migrateThinkingLevelMap({
-    id: "m",
-    thinking: { mode: "budget", efforts: ["low"], effortMap: { low: "tiny" } },
-    thinkingLevelMap: { max: "mega" },
-  });
-  assert.deepEqual(migrated.thinking, { mode: "budget", efforts: ["low"], effortMap: { low: "tiny", max: "mega" } });
-});
-
-test("migrateThinkingLevelMap leaves clean models and non-map values alone", () => {
-  const clean = { id: "m", reasoning: true };
-  assert.deepEqual(migrateThinkingLevelMap(clean), clean);
-  assert.deepEqual(migrateThinkingLevelMap({ id: "m", thinkingLevelMap: "garbage" }), { id: "m", thinkingLevelMap: "garbage" });
+test("save path persists config as-is without legacy key rewriting", () => {
+  const handleSave = source.slice(source.indexOf("const handleSave"), source.indexOf("}, [config, onModelsChanged]"));
+  assert.match(handleSave, /JSON\.stringify\(config\)/);
+  assert.doesNotMatch(handleSave, /migrate|thinkingLevelMap/);
 });
 
 test("editing a header preserves row order and stable identities", () => {
