@@ -2440,7 +2440,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               } : null),
             }}>
             {!isStreaming && onThinkingLevelChange && (
-              <div ref={thinkingDropdownRef} style={{ position: "relative" }}>
+              <div ref={thinkingDropdownRef} style={{ position: isMobile ? "static" : "relative" }}>
                 <button
                   onClick={() => !isStreaming && setThinkingDropdownOpen((v) => !v)}
                   disabled={isStreaming}
@@ -2483,6 +2483,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                     zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
                     borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
                     overflow: "hidden", minWidth: 180,
+                    /* max-content keeps rows on one line when the viewport has
+                       room; the cap stops a right-anchored panel from spilling
+                       past the left screen edge on phones. */
+                    width: "max-content", maxWidth: "calc(100vw - 32px)",
                   }}>
                     <button
                       type="button"
@@ -2535,7 +2539,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                             color: isActive ? "var(--text)" : "var(--text-muted)",
                             cursor: "pointer", fontSize: 12, textAlign: "left",
                             fontWeight: isActive ? 600 : 400,
-                            whiteSpace: "nowrap",
+                            /* Wrap only when the panel hits its viewport cap
+                               (max-content above makes this a no-op on
+                               desktop). */
+                            whiteSpace: "normal",
                           }}
                           onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = "var(--bg-hover)"; }}
                           onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = "none"; }}
@@ -2556,7 +2563,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
               </div>
             )}
             {!isStreaming && onToolPresetChange && (
-              <div ref={toolDropdownRef} style={{ position: "relative" }}>
+              <div ref={toolDropdownRef} style={{ position: isMobile ? "static" : "relative" }}>
                 <button
                   onClick={() => !isStreaming && setToolDropdownOpen((v) => !v)}
                   disabled={isStreaming}
@@ -2597,6 +2604,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                     zIndex: 100, background: "var(--bg)", border: "1px solid var(--border)",
                     borderRadius: 8, boxShadow: "0 -4px 16px rgba(0,0,0,0.10)",
                     overflow: "hidden", minWidth: 120,
+                    /* max-content keeps rows on one line when the viewport has
+                       room; the cap stops a right-anchored panel from spilling
+                       past the left screen edge on phones. */
+                    width: "max-content", maxWidth: "calc(100vw - 32px)",
                   }}>
                     {TOOL_PRESETS.map((lvl) => {
                       const preset = TOOL_PRESET_MAP[lvl];
@@ -2620,7 +2631,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                             color: isActive ? "var(--text)" : "var(--text-muted)",
                             cursor: "pointer", fontSize: 12, textAlign: "left",
                             fontWeight: isActive ? 600 : 400,
-                            whiteSpace: "nowrap",
+                            /* Wrap only when the panel hits its viewport cap
+                               (max-content above makes this a no-op on
+                               desktop). */
+                            whiteSpace: "normal",
                           }}
                           onMouseEnter={(e) => { if (!isActive) e.currentTarget.style.background = "var(--bg-hover)"; }}
                           onMouseLeave={(e) => { if (!isActive) e.currentTarget.style.background = "none"; }}
