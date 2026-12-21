@@ -9,8 +9,13 @@ import type { ModelCatalogPreset, ModelCatalogRecommendation } from "@/lib/model
 import type { DiscoveredModel } from "@/lib/model-discovery";
 import { openExternal } from "@/lib/open-external";
 import {
+  clearEffortMap,
+  effectiveEffortMap,
+  migrateThinkingLevelMap,
   serializeHeaderRows,
   setCompatBool,
+  setEffortMapEntry,
+  THINKING_EFFORT_LEVELS,
   updateHeaderRow,
   type HeaderRow,
 } from "./models-config-helpers";
@@ -131,7 +136,8 @@ interface ModelEntry {
   name?: string;
   api?: string;
   reasoning?: boolean;
-  thinkingLevelMap?: Record<string, string | null>;
+  /** omp's `thinking` block: ladder + wire-value overrides (see helpers). */
+  thinking?: { mode: string; efforts?: string[]; effortMap?: Record<string, string>; defaultLevel?: string; [key: string]: unknown };
   input?: string[];
   contextWindow?: number;
   maxTokens?: number;
@@ -565,13 +571,12 @@ function ProviderDetail({ name, provider, onChange, onRename, onDelete, onAddMod
   );
 }
 
-// ── ThinkingLevelMap editor ───────────────────────────────────────────────────
+// ── Thinking effort map editor ───────────────────────────────────────────────
 
-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
-type ThinkingLevel = typeof THINKING_LEVELS[number];
+const THINKING_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+type ThinkingEffort = typeof THINKING_EFFORTS[number];
 
-const LEVEL_COLORS: Record<ThinkingLevel, string> = {
-  off:     "var(--text-dim)",
+const EFFORT_COLORS: Record<ThinkingEffort, string> = {
   minimal: "#6b7280",
   low:     "#60a5fa",
   medium:  "#a78bfa",
@@ -580,33 +585,29 @@ const LEVEL_COLORS: Record<ThinkingLevel, string> = {
   max:     "#ef4444",
 };
 
-function ThinkingLevelMapEditor({
+function ThinkingEffortMapEditor({
   value,
   onChange,
 }: {
-  value: Record<string, string | null> | undefined;
-  onChange: (v: Record<string, string | null> | undefined) => void;
+  value: Record<string, string> | undefined;
+  onChange: (v: Record<string, string> | undefined) => void;
 }) {
   const map = value ?? {};
 
-  const setLevel = (level: ThinkingLevel, entry: string | null | "omit") => {
+  const setEntry = (effort: ThinkingEffort, entry: string | "omit") => {
     const next = { ...map };
-    if (entry === "omit") {
-      delete next[level];
-    } else {
-      next[level] = entry;
-    }
+    if (entry === "omit") delete next[effort];
+    else next[effort] = entry;
     onChange(Object.keys(next).length ? next : undefined);
   };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-      {THINKING_LEVELS.map((level) => {
-        const raw = map[level];
-        const state: "omit" | "null" | "string" =
-          !(level in map) ? "omit" : raw === null ? "null" : "string";
-        const strVal = typeof raw === "string" ? raw : "";
-        const color = LEVEL_COLORS[level];
+      {THINKING_EFFORTS.map((effort) => {
+        const wire = map[effort];
+        const state: "omit" | "string" = wire === undefined ? "omit" : "string";
+        const strVal = wire ?? "";
+        const color = EFFORT_COLORS[effort];
 
         const btnBase: React.CSSProperties = {
           padding: "4px 10px",
@@ -624,15 +625,10 @@ function ThinkingLevelMapEditor({
           color: "#fff",
           fontWeight: 600,
         };
-        const btnActiveDisabled: React.CSSProperties = {
-          background: "#ef4444",
-          color: "#fff",
-          fontWeight: 600,
-        };
 
         return (
           <div
-            key={level}
+            key={effort}
             style={{
               display: "flex",
               alignItems: "center",
@@ -643,51 +639,43 @@ function ThinkingLevelMapEditor({
               border: "1px solid transparent",
             }}
           >
-            {/* Level badge */}
+            {/* Effort badge */}
             <div style={{ display: "flex", alignItems: "center", gap: 5, width: 68, flexShrink: 0 }}>
-              <span style={{ width: 6, height: 6, borderRadius: "50%", background: color, flexShrink: 0, opacity: state === "null" ? 0.3 : 1 }} />
-              <span style={{
-                fontSize: 11,
-                fontFamily: "var(--font-mono)",
-                color: state === "null" ? "var(--text-dim)" : "var(--text-muted)",
-                textDecoration: state === "null" ? "line-through" : "none",
-              }}>
-                {level}
+              <span style={{ width: 6, height: 6, borderRadius: "50%", background: color, flexShrink: 0 }} />
+              <span style={{ fontSize: 11, fontFamily: "var(--font-mono)", color: "var(--text-muted)" }}>
+                {effort}
               </span>
             </div>
 
-            {/* Default + Disabled buttons */}
-            <div style={{ display: "flex", borderRadius: 5, border: "1px solid var(--border)", overflow: "hidden", flexShrink: 0 }}>
-              <button
-                onClick={() => setLevel(level, "omit")}
-                style={{ ...btnBase, ...(state === "omit" ? btnActive : {}) }}
-              >
-                Default
-              </button>
-              <button
-                onClick={() => setLevel(level, null)}
-                style={{ ...btnBase, borderLeft: "1px solid var(--border)", ...(state === "null" ? btnActiveDisabled : {}) }}
-              >
-                Disabled
-              </button>
-            </div>
+            {/* Default (identity) button */}
+            <button
+              onClick={() => setEntry(effort, "omit")}
+              style={{
+                ...btnBase,
+                border: "1px solid var(--border)",
+                borderRadius: 5,
+                ...(state === "omit" ? btnActive : {}),
+              }}
+            >
+              Default
+            </button>
 
-            {/* Custom button + input fused */}
+            {/* Custom wire value */}
             <div style={{ display: "flex", borderRadius: 5, border: `1px solid ${state === "string" ? "var(--accent)" : "var(--border)"}`, overflow: "hidden", transition: "border-color 0.1s" }}>
               <button
-                onClick={() => setLevel(level, strVal || level)}
+                onClick={() => setEntry(effort, strVal || effort)}
                 style={{ ...btnBase, ...(state === "string" ? btnActive : {}), borderRight: "1px solid var(--border)", flexShrink: 0 }}
               >
                 Custom
               </button>
               <input
                 value={strVal}
-                onChange={(e) => setLevel(level, e.target.value)}
-                onFocus={() => { if (state !== "string") setLevel(level, strVal || level); }}
-                placeholder={level}
-                maxLength={10}
+                onChange={(e) => setEntry(effort, e.target.value)}
+                onFocus={() => { if (state !== "string") setEntry(effort, strVal || effort); }}
+                placeholder="sent as reasoning_effort"
+                maxLength={40}
                 style={{
-                  width: "12ch",
+                  width: "22ch",
                   background: state === "string" ? "var(--bg)" : "var(--bg-panel)",
                   border: "none",
                   outline: "none",
@@ -695,7 +683,7 @@ function ThinkingLevelMapEditor({
                   fontFamily: "var(--font-mono)",
                   fontSize: 11,
                   padding: "4px 7px",
-                  transition: "background 0.1s, color 0.1s",
+                  transition: "background 0.1s",
                 }}
               />
             </div>
@@ -1123,6 +1111,11 @@ function ModelDetail({
       {model.reasoning && (
         <>
           <Check
+            label="Send reasoning_effort (disable if server rejects it)"
+            checked={effectiveCompat(provider, model)["supportsReasoningEffort"] !== false}
+            onChange={(v) => onChange(setCompatBool(model, "supportsReasoningEffort", v))}
+          />
+          <Check
             label="DeepSeek thinking compat"
             checked={hasDeepseekCompat(model)}
             onChange={(v) => onChange(setDeepseekCompat(model, v))}
@@ -1134,19 +1127,29 @@ function ModelDetail({
           />
           <div>
             <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8 }}>
-              <SectionTitle>Thinking level map</SectionTitle>
-              {model.thinkingLevelMap && (
+              <SectionTitle>Reasoning effort map</SectionTitle>
+              {effectiveEffortMap(model) && (
                 <button
-                  onClick={() => set("thinkingLevelMap", undefined)}
+                  onClick={() => onChange(clearEffortMap(model))}
                   style={{ fontSize: 10, padding: "2px 7px", background: "none", border: "1px solid var(--border)", borderRadius: 4, color: "var(--text-dim)", cursor: "pointer" }}
                 >
                   clear all
                 </button>
               )}
             </div>
-            <ThinkingLevelMapEditor
-              value={model.thinkingLevelMap}
-              onChange={(v) => set("thinkingLevelMap", v)}
+            <span style={{ fontSize: 10, color: "var(--text-dim)", marginBottom: 6, display: "block" }}>
+              Remaps each effort tier to the wire value sent as reasoning_effort. Unmapped tiers are sent as-is.
+            </span>
+            <ThinkingEffortMapEditor
+              value={effectiveEffortMap(model)}
+              onChange={(v) => {
+                // Apply the map change to the current entry, carrying over any
+                // thinking fields the editor does not render (mode, efforts…).
+                let next: ModelEntry = { ...model, thinking: { mode: "effort", efforts: [...THINKING_EFFORT_LEVELS], ...(model.thinking ?? {}) } };
+                for (const [level, entry] of Object.entries(v ?? {})) next = setEffortMapEntry(next, level, entry);
+                const mapped = effectiveEffortMap(next);
+                onChange(mapped ? next : clearEffortMap(next));
+              }}
             />
           </div>
         </>
@@ -1886,10 +1889,28 @@ export function ModelsConfig({ cwd, onClose, embedded = false, onModelsChanged }
     setSaveError(null);
     setSavedOk(false);
     try {
+      // Repair dead `thinkingLevelMap` keys left by earlier builds into omp's
+      // real `thinking.effortMap` field before persisting.
+      const migrated: typeof config = {
+        ...config,
+        providers: Object.fromEntries(Object.entries(config.providers ?? {}).map(([name, provider]) => [
+          name,
+          {
+            ...provider,
+            models: provider.models?.map((m) => migrateThinkingLevelMap(m as ModelEntry & Record<string, unknown>)) as ModelEntry[],
+            modelOverrides: provider.modelOverrides
+              ? Object.fromEntries(Object.entries(provider.modelOverrides).map(([id, override]) => [
+                id,
+                override && typeof override === "object" ? migrateThinkingLevelMap(override as Record<string, unknown>) : override,
+              ]))
+              : undefined,
+          },
+        ])),
+      };
       const res = await fetch("/api/models-config", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(config),
+        body: JSON.stringify(migrated),
       });
       const d = await res.json() as { success?: boolean; error?: string };
       if (!res.ok || d.error) setSaveError(d.error ?? `HTTP ${res.status}`);

@@ -30,6 +30,7 @@ async function loadModels(cwd: string): Promise<ModelsData> {
   const nameMap = new Map<string, string>();
   let defaultModel: { provider: string; modelId: string } | null = null;
   const thinkingLevels: Record<string, string[]> = {};
+  const thinkingLevelMaps: Record<string, Record<string, string | null>> = {};
 
   const { modelRegistry } = await getOmpRuntime();
   const settings = await getSettingsForCwd(cwd);
@@ -47,6 +48,14 @@ async function loadModels(cwd: string): Promise<ModelsData> {
     const key = `${m.provider}:${m.id}`;
     nameMap.set(key, m.name);
     thinkingLevels[key] = [...getSupportedEfforts(m)];
+    // omp bakes the effort→wire-value remap into model metadata
+    // (`thinking.effortMap`); ship it so the browser can show what each
+    // level actually sends. Unmapped tiers are sent verbatim, so identity
+    // maps stay empty.
+    const effortMap = m.thinking?.effortMap;
+    if (effortMap && Object.keys(effortMap).length > 0) {
+      thinkingLevelMaps[key] = { ...effortMap };
+    }
   }
 
   const defaultRole = readDefaultModelRole(settings);
@@ -67,7 +76,7 @@ async function loadModels(cwd: string): Promise<ModelsData> {
       modelList,
       defaultModel,
       thinkingLevels,
-      thinkingLevelMaps: {},
+      thinkingLevelMaps,
       thinkingLevelPins,
       roles,
       ...(warnings.length > 0 ? { modelScopeWarnings: warnings } : {}),
