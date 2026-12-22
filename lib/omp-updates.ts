@@ -8,7 +8,7 @@ import type {
   OmpWebUpdateResponse,
 } from "@/lib/api-types";
 
-export const OMP_WEB_PACKAGE_NAME = "@glace_dev/omp-web";
+export const OMP_WEB_PACKAGE_NAME = "@lebenoa/omp-web";
 export const OMP_WEB_GITHUB_REPO = "Lebenoa/omp-web";
 export const OMP_WEB_GITHUB_RELEASE_API_URL = `https://api.github.com/repos/${OMP_WEB_GITHUB_REPO}/releases/latest`;
 export const OMP_WEB_NPM_LATEST_URL = `https://registry.npmjs.org/${encodeURIComponent(OMP_WEB_PACKAGE_NAME).replace("%40", "%40")}/latest`;

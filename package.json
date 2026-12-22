@@ -1,14 +1,14 @@
 {
-  "name": "@glace_dev/omp-web",
+  "name": "@lebenoa/omp-web",
   "version": "0.1.0",
   "description": "custom web ui for omp (oh-my-pi) coding agent",
-  "homepage": "https://github.com/Glace-Dev/omp-web#readme",
+  "homepage": "https://github.com/Lebenoa/omp-web#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/Glace-Dev/omp-web.git"
+    "url": "git+https://github.com/Lebenoa/omp-web.git"
   },
   "bugs": {
-    "url": "https://github.com/Glace-Dev/omp-web/issues"
+    "url": "https://github.com/Lebenoa/omp-web/issues"
   },
   "keywords": [
     "omp",
