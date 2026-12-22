@@ -11,24 +11,31 @@ const jiti = createJiti(import.meta.url, {
 const { TurnWrittenFiles } = await jiti.import("./TurnWrittenFiles.tsx");
 const { I18nProvider } = await jiti.import("../hooks/useI18n.tsx");
 
-function render(props) {
+function render(files) {
   return renderToStaticMarkup(
-    React.createElement(I18nProvider, null, React.createElement(TurnWrittenFiles, props)),
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(TurnWrittenFiles, { files }),
+    ),
   );
 }
 
-test("renders a button per file showing the basename and full path", () => {
-  const html = render({
-    files: [{ filePath: "/abs/out/report.html" }, { filePath: "/abs/out/data.json" }],
-    onOpenFile() {},
-  });
-  assert.match(html, /<button/);
-  assert.match(html, /report\.html/);
-  assert.match(html, /data\.json/);
-  assert.match(html, /title="\/abs\/out\/report\.html"/);
-  assert.match(html, /title="\/abs\/out\/data\.json"/);
+test("renders change-count chips when the diff counts are known", () => {
+  const html = render([
+    { filePath: "/abs/src/a.ts", addedLines: 2, removedLines: 1 },
+    { filePath: "/abs/src/b.ts", addedLines: 5 },
+    { filePath: "/abs/new/file.txt" },
+  ]);
+  assert.match(html, />\+2</);
+  assert.match(html, />−1</);
+  assert.match(html, />\+5</);
+  assert.match(html, />new\.txt</);
+  // No counts here — the chip must not render an empty +/− pair.
+  assert.doesNotMatch(html, />\+0</);
 });
 
 test("renders nothing when no files were written", () => {
-  assert.equal(render({ files: [], onOpenFile() {} }), "");
+  const html = render([]);
+  assert.equal(html, "");
 });

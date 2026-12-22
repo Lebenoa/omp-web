@@ -19,15 +19,15 @@ export function TurnWrittenFiles({ files, onOpenFile }: {
 
   return (
     <div aria-label={t("chat.filesWritten")} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, marginTop: 6 }}>
-      {files.map(({ filePath }) => {
-        const name = getFileName(filePath);
+      {files.map((file) => {
+        const name = getFileName(file.filePath);
         return (
           <button
-            key={filePath}
+            key={file.filePath}
             type="button"
-            title={filePath}
+            title={file.filePath}
             aria-label={t("chat.openWrittenFile", { name })}
-            onClick={() => onOpenFile?.(filePath)}
+            onClick={() => onOpenFile?.(file.filePath)}
             style={{
               display: "inline-flex",
               alignItems: "center",
@@ -44,6 +44,12 @@ export function TurnWrittenFiles({ files, onOpenFile }: {
           >
             {getFileIcon(name, 12)}
             <span>{name}</span>
+            {file.addedLines !== undefined && (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 3, fontVariantNumeric: "tabular-nums", color: "var(--text-dim)" }}>
+                <span style={{ color: "var(--success)" }}>+{file.addedLines}</span>
+                {file.removedLines !== undefined && <span style={{ color: "var(--danger)" }}>−{file.removedLines}</span>}
+              </span>
+            )}
           </button>
         );
       })}

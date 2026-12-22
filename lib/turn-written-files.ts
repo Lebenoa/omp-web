@@ -5,6 +5,33 @@ import { isEditToolName, isWriteToolName } from "./tool-names";
 export interface WrittenFile {
   /** Resolved absolute path of a file this turn wrote. */
   filePath: string;
+  /** Lines added by this turn's edits to the file, when the diff says so. */
+  addedLines?: number;
+  /** Lines removed by this turn's edits to the file, when the diff says so. */
+  removedLines?: number;
+}
+
+/**
+ * Count added/removed lines in a unified diff. File header lines (`---`/`+++`)
+ * are ignored; every other `-`/`+` line counts. Returns null when the text is
+ * not a diff or carries no changes.
+ */
+export function countDiffLines(diff: string | null | undefined): { added: number; removed: number } | null {
+  if (!diff) return null;
+  let added = 0;
+  let removed = 0;
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("+++") || line.startsWith("---")) continue;
+    if (line.startsWith("+")) added += 1;
+    else if (line.startsWith("-")) removed += 1;
+  }
+  if (added === 0 && removed === 0) return null;
+  return { added, removed };
+}
+
+function readEditDiff(result: ToolResultMessage): { added: number; removed: number } | null {
+  const details = result.details as { diff?: string } | null | undefined;
+  return countDiffLines(details?.diff);
 }
 
 function isFileWritingToolName(toolName: string): boolean {
@@ -53,7 +80,19 @@ export function extractTurnWrittenFiles(
 
     if (seen.has(filePath)) continue;
     seen.add(filePath);
-    writtenFiles.push({ filePath });
+
+    const entry: WrittenFile = { filePath };
+    // omp's edit results carry the applied unified diff in details.diff; count
+    // its +/- lines for the change summary chip. Writes have no old content.
+    if (isEditToolName(block.toolName)) {
+      const counts = readEditDiff(result);
+      if (counts) {
+        entry.addedLines = counts.added;
+        entry.removedLines = counts.removed;
+      }
+    }
+
+    writtenFiles.push(entry);
   }
 
   return writtenFiles;
