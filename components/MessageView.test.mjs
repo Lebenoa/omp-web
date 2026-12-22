@@ -8,7 +8,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { MessageView } = await jiti.import("./MessageView.tsx");
+const { MessageView, resolveThinkingSummary } = await jiti.import("./MessageView.tsx");
 const { I18nProvider } = await jiti.import("../hooks/useI18n.tsx");
 
 function renderMessage(message) {
@@ -225,4 +225,21 @@ test("renders thinking in a collapsible block, open by default", () => {
   assert.match(html, /class="markdown-thinking-toggle"/);
   assert.match(html, /aria-expanded="true"/);
   assert.match(html, /<strong>Direct thought<\/strong>/);
+  // The collapsed streaming preview is client-only state: it must never leak
+  // into the server-rendered markup.
+  assert.doesNotMatch(html, /markdown-thinking-summary/);
+});
+
+test("resolveThinkingSummary picks the last non-empty thinking line", () => {
+  assert.equal(resolveThinkingSummary(null), null);
+  assert.equal(resolveThinkingSummary("   \n\n  "), null);
+  assert.equal(
+    resolveThinkingSummary("first line\nsecond line\n\n"),
+    "second line",
+  );
+  assert.equal(
+    resolveThinkingSummary("one line\r\n\n\n"),
+    "one line",
+  );
+  assert.equal(resolveThinkingSummary("  trailing  \n"), "trailing");
 });

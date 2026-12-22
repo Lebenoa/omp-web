@@ -773,7 +773,7 @@ function BlockView({ block, toolResults, isStreaming, streamingDuration, toolCal
     return <TextBlock block={block as TextContent} isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile} />;
   }
   if (block.type === "thinking") {
-    return <ThinkingBlock block={block as ThinkingContent} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
+    return <ThinkingBlock block={block as ThinkingContent} isStreaming={isStreaming} duration={streamingDuration} sessionId={sessionId} entryId={entryId} blockIndex={blockIndex} />;
   }
   if (block.type === "toolCall") {
     const tc = block as ToolCallContent;
@@ -788,8 +788,20 @@ function TextBlock({ block, isStreaming, cwd, onOpenFile }: { block: TextContent
   return <SafeMarkdownBody isStreaming={isStreaming} cwd={cwd} onOpenFile={onOpenFile}>{block.text}</SafeMarkdownBody>;
 }
 
-function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
+/** Last non-empty line of the thinking text, for the collapsed streaming preview. */
+export function resolveThinkingSummary(content: string | null | undefined): string | null {
+  if (!content) return null;
+  const lines = content.replace(/\r\n?/g, "\n").split("\n");
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index].trim();
+    if (line.length > 0) return line;
+  }
+  return null;
+}
+
+function ThinkingBlock({ block, isStreaming, duration, sessionId, entryId, blockIndex }: {
   block: ThinkingContent;
+  isStreaming?: boolean;
   duration?: number;
   sessionId?: string;
   entryId?: string;
@@ -804,6 +816,8 @@ function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(block.deferred === true);
   const [error, setError] = useState<string | null>(null);
+  const summaryRef = useRef<HTMLSpanElement | null>(null);
+  const [summaryOverflowing, setSummaryOverflowing] = useState(false);
 
   useEffect(() => {
     if (userToggledRef.current) return;
@@ -848,6 +862,16 @@ function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
   const text = block.deferred ? content : block.thinking;
   const hasText = typeof text === "string" && text.trim().length > 0;
 
+  // ZCode-style preview: while a collapsed block is still streaming, show the
+  // latest thinking line and keep rolling to its end as tokens arrive.
+  const summary = isStreaming && collapsed && hasText ? resolveThinkingSummary(text) : null;
+  useEffect(() => {
+    const el = summaryRef.current;
+    if (!el) return;
+    el.scrollLeft = el.scrollWidth;
+    setSummaryOverflowing(el.scrollWidth > el.clientWidth + 1);
+  }, [collapsed, isStreaming, summary]);
+
   return (
     <div className="markdown-thinking" aria-label={t("i18n.thinking")}>
       <button
@@ -863,6 +887,11 @@ function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
           <polyline points="2 3.5 5 6.5 8 3.5" />
         </svg>
         <span>{t("i18n.thinking")}</span>
+        {summary && (
+          <span ref={summaryRef} className="markdown-thinking-summary" data-mask={summaryOverflowing ? "left" : "none"} data-testid="markdown-thinking-summary">
+            {summary}
+          </span>
+        )}
         {duration !== undefined && hasText && (
           <span className="markdown-thinking-duration">{duration}s</span>
         )}
