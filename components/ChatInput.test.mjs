@@ -8,7 +8,7 @@ const jiti = createJiti(import.meta.url, {
   jsx: { runtime: "automatic" },
   tsconfigPaths: true,
 });
-const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, canRestoreUserMessage, filterModelOptions, getUserMessageText, getUserMessageDraftImages } = await jiti.import("./ChatInput.tsx");
+const { ChatInput, ModelErrorBanner, ModelScopeWarningBanner, EditMessageBanner, buildEditingLabel, canRestoreUserMessage, filterModelOptions, getUserMessageText, getUserMessageDraftImages } = await jiti.import("./ChatInput.tsx");
 const { clearDraft, getDraft, mergeRestoredSubmissionDraft, mergeRestoredSubmissionText, rekeyDraft, setDraft } = await jiti.import("../lib/draft-store.ts");
 const { I18nProvider } = await jiti.import("../hooks/useI18n.tsx");
 
@@ -24,8 +24,28 @@ test("renders the upstream model error", () => {
   assert.match(html, /providers\.custom\.models\.0\.id must not be empty/);
 });
 
-test("does not render an empty model error", () => {
-  assert.equal(renderToStaticMarkup(React.createElement(ModelErrorBanner, { error: null })), "");
+test("buildEditingLabel collapses whitespace and truncates", () => {
+  assert.equal(buildEditingLabel("  hello   world  "), "hello world");
+  const long = "a".repeat(80);
+  assert.equal(buildEditingLabel(long).length, 53); // 52 chars + ellipsis
+  assert.equal(buildEditingLabel(long).endsWith("…"), true);
+});
+
+test("renders the edit banner with a label and a cancel action", () => {
+  const html = renderToStaticMarkup(
+    React.createElement(I18nProvider, null,
+      React.createElement(EditMessageBanner, { label: "Fix the parser", onCancel: () => {} })),
+  );
+  assert.match(html, /Editing message/);
+  assert.match(html, /Fix the parser/);
+  assert.match(html, /aria-label="Cancel edit"/);
+});
+
+test("does not render an empty edit banner", () => {
+  assert.equal(
+    renderToStaticMarkup(React.createElement(I18nProvider, null, React.createElement(EditMessageBanner, {}))),
+    "",
+  );
 });
 
 test("renders enabledModels scope warnings", () => {

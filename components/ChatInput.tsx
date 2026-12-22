@@ -78,6 +78,9 @@ interface Props {
   queuedMessages?: QueuedMessages | null;
   inputHistory?: string[];
   onRecallQueue?: () => void;
+  /** When set, the composer is in edit mode and shows a banner naming the target. */
+  editingLabel?: string | null;
+  onCancelEdit?: () => void;
   slashCommands?: SlashCommandInfo[];
   slashCommandsLoading?: boolean;
   onLoadSlashCommands?: () => Promise<SlashCommandInfo[]> | SlashCommandInfo[];
@@ -367,7 +370,72 @@ export function ModelErrorBanner({ error }: { error?: string | null }) {
   return <ModelNoticeBanner tone="error" title="Model error" body={error} />;
 }
 
-/** Surfaces `enabledModels` patterns that matched nothing, so a typo is visible (#307). */
+/** Short single-line label for the composer edit banner. */
+export function buildEditingLabel(text: string): string {
+  const collapsed = text.replace(/\s+/g, " ").trim();
+  return collapsed.length > 52 ? `${collapsed.slice(0, 52)}…` : collapsed;
+}
+
+/**
+ * Edit-mode banner: names the message restored into the composer and offers
+ * cancel. The parent owns the edit state (ChatWindow clears it when the
+ * message is sent again).
+ */
+export function EditMessageBanner({ label, onCancel }: { label?: string | null; onCancel?: () => void }) {
+  const { t } = useI18n();
+  if (!label) return null;
+  return (
+    <div
+      role="status"
+      style={{
+        display: "flex",
+        alignItems: "center",
+        gap: 8,
+        marginBottom: 8,
+        padding: "6px 12px",
+        border: "1px solid var(--border)",
+        borderRadius: 8,
+        background: "var(--bg-subtle)",
+        fontSize: 12,
+      }}
+    >
+      <span style={{ flexShrink: 0, color: "var(--accent)", fontWeight: 600 }}>
+        {t("chat.editingMessage")}
+      </span>
+      <span
+        style={{
+          flex: 1,
+          minWidth: 0,
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+          whiteSpace: "nowrap",
+          fontFamily: "var(--font-mono)",
+          color: "var(--text-muted)",
+        }}
+      >
+        {label}
+      </span>
+      <button
+        type="button"
+        aria-label={t("chat.cancelEdit")}
+        onClick={onCancel}
+        style={{
+          flexShrink: 0,
+          padding: "2px 10px",
+          fontSize: 11,
+          background: "none",
+          border: "1px solid var(--border)",
+          borderRadius: 6,
+          color: "var(--text-dim)",
+          cursor: "pointer",
+        }}
+      >
+        {t("chat.cancelEdit")}
+      </button>
+    </div>
+  );
+}
+
 export function ModelScopeWarningBanner({ warnings }: { warnings?: string[] }) {
   if (!warnings || warnings.length === 0) return null;
   return (
@@ -385,6 +453,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   onCompact, onAbortCompaction, isCompacting, compactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, effectiveThinkingLevel, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
+  editingLabel, onCancelEdit,
   slashCommands, slashCommandsLoading, onLoadSlashCommands,
   onBuiltinCommand,
   soundEnabled, onSoundToggle, onAudioUnlock,
@@ -1415,6 +1484,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         }}
       />
       <div style={{ maxWidth: 820, margin: "0 auto" }}>
+        <EditMessageBanner label={editingLabel} onCancel={onCancelEdit} />
         <ModelErrorBanner error={modelError} />
         <ModelScopeWarningBanner warnings={modelScopeWarnings} />
         {/* Queued steering / follow-up messages (delivered by omp on upcoming turns) */}

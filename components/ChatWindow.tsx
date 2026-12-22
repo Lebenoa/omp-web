@@ -21,7 +21,7 @@ import { countToolCallBlocks, getAssistantErrorMessage, getDisplayableAssistantB
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
-import { ChatInput, type ChatInputHandle } from "./ChatInput";
+import { ChatInput, buildEditingLabel, getUserMessageText, type AttachedImage, type ChatInputHandle } from "./ChatInput";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { OmpWordmark } from "./OmpWordmark";
 import { useI18n } from "@/hooks/useI18n";
@@ -216,7 +216,9 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
   }, [onAgentEnd]);
 
   // 稳定化 onEditContent 引用，配合 React.memo 防止历史消息重渲染
+  const [editingMessage, setEditingMessage] = useState<string | null>(null);
   const handleEditContent = useCallback((message: UserMessage) => {
+    setEditingMessage(buildEditingLabel(getUserMessageText(message)));
     chatInputRef?.current?.replaceMessage(message);
   }, [chatInputRef]);
 
@@ -244,6 +246,18 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
     modelsRefreshKey, chatInputRef, onBranchDataChange, onSystemPromptChange, onSessionStatsPanelOpen,
   });
   const sessionBusy = agentRunning || bashRunning;
+
+  // Sending the edited text starts a new prompt; the edit mode is over.
+  const handleSendWithEditReset = useCallback((message: string, images?: AttachedImage[]) => {
+    setEditingMessage(null);
+    handleSend(message, images);
+  }, [handleSend]);
+
+  // Editing targets a message of the current transcript; switching sessions
+  // must not leave a stale banner over a different conversation.
+  useEffect(() => {
+    setEditingMessage(null);
+  }, [session?.id]);
   // omp's render-affecting settings (hideThinkingBlock). Synced here once for
   // the whole transcript; MessageView reads the shared store directly.
   const { hideThinkingBlock } = useSyncedDisplaySettings(newSessionCwd ?? session?.cwd ?? null);
@@ -432,7 +446,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
   const chatInputElement = (
     <ChatInput
       ref={chatInputRef}
-      onSend={handleSend}
+      onSend={handleSendWithEditReset}
       onAbort={handleAbort}
       onSteer={agentRunning ? handleSteer : undefined}
       onFollowUp={agentRunning ? handleFollowUp : undefined}
@@ -465,6 +479,8 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
       contextUsage={contextUsage}
       inputHistory={inputHistory}
       onRecallQueue={handleRecallQueue}
+      editingLabel={editingMessage}
+      onCancelEdit={() => setEditingMessage(null)}
       slashCommands={slashCommands}
       slashCommandsLoading={slashCommandsLoading}
       onLoadSlashCommands={loadSlashCommands}
