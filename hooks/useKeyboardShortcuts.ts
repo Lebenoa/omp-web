@@ -23,6 +23,8 @@ export function registerAbortHandler(handler: (() => void) | null): void {
 interface UseGlobalKeyboardShortcutsOptions {
   /** Called when Ctrl+Alt+N is pressed. Receives current cwd. */
   onNewSession?: (cwd: string) => void;
+  /** Called when Ctrl+K or Ctrl+P is pressed (command center / quick pick). */
+  onOpenPalette?: () => void;
   /** The currently selected project directory (sidebar cwd). */
   activeCwd?: string | null;
 }
@@ -31,8 +33,9 @@ interface UseGlobalKeyboardShortcutsOptions {
  * Register global keyboard shortcuts for the application.
  *
  * Shortcuts handled here:
- *   Esc          – stop the running agent (via module-level abort handler)
- *   Ctrl+Alt+N   – create a new session in the active project directory
+ *   Esc        – stop the running agent (via module-level abort handler)
+ *   Ctrl+Alt+N – create a new session in the active project directory
+ *   Ctrl+K/P   – toggle the command center (quick pick)
  *
  * Note: Esc inside <textarea> or <input> is deliberately NOT handled here.
  * ChatInput manages its own Esc logic (closing slash / @ file menus, stopping
@@ -42,7 +45,7 @@ interface UseGlobalKeyboardShortcutsOptions {
 export function useGlobalKeyboardShortcuts(
   options: UseGlobalKeyboardShortcutsOptions,
 ): void {
-  const { onNewSession, activeCwd } = options;
+  const { onNewSession, onOpenPalette, activeCwd } = options;
 
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
@@ -64,10 +67,18 @@ export function useGlobalKeyboardShortcuts(
         if (!activeCwd || !onNewSession) return;
         e.preventDefault();
         onNewSession(activeCwd);
+        return;
+      }
+
+      // ---- Ctrl+K / Ctrl+P: command center ----
+      if ((e.key === "k" || e.key === "p") && (e.ctrlKey || e.metaKey)) {
+        if (!onOpenPalette) return;
+        e.preventDefault();
+        onOpenPalette();
       }
     };
 
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [activeCwd, onNewSession]);
+  }, [activeCwd, onNewSession, onOpenPalette]);
 }

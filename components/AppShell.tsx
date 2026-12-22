@@ -11,6 +11,7 @@ import { ChatWindow } from "./ChatWindow";
 import { FileViewer } from "./FileViewer";
 import { TabBar, type Tab } from "./TabBar";
 import { SettingsConfig } from "./SettingsConfig";
+import { CommandCenter } from "./CommandCenter";
 import { ProjectTrustDialog } from "./ProjectTrustDialog";
 import { OmpUpdateIndicator } from "./OmpUpdateIndicator";
 import { BranchNavigator } from "./BranchNavigator";
@@ -87,6 +88,7 @@ export function AppShell() {
   const [explorerRefreshKey, setExplorerRefreshKey] = useState(0);
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
   const [settingsConfigOpen, setSettingsConfigOpen] = useState(false);
+  const [commandCenterOpen, setCommandCenterOpen] = useState(false);
   const [projectTrust, setProjectTrust] = useState<ProjectTrustStatus | null>(null);
   const [projectTrustDialogOpen, setProjectTrustDialogOpen] = useState(false);
   const [projectTrustBusy, setProjectTrustBusy] = useState(false);
@@ -560,9 +562,10 @@ export function AppShell() {
     router.replace("/", { scroll: false });
   }, [invalidateWorkspaceRestore, router, isMobile]);
 
-  // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N etc.)
+  // Global keyboard shortcuts (handles Esc, Ctrl+Alt+N, Ctrl+K/P)
   useGlobalKeyboardShortcuts({
     onNewSession: (cwd: string) => handleNewSession(`kb-${Date.now()}`, cwd),
+    onOpenPalette: () => setCommandCenterOpen((open) => !open),
     activeCwd,
   });
 
@@ -1844,6 +1847,18 @@ export function AppShell() {
         <rect x="3" y="3" width="18" height="18" rx="2" /><line x1="15" y1="3" x2="15" y2="21" />
       </svg>
     </button>
+    {commandCenterOpen && (
+      <CommandCenter
+        open={commandCenterOpen}
+        activeCwd={projectTrustCwd}
+        canExport={selectedSession !== null}
+        onClose={() => setCommandCenterOpen(false)}
+        onSelectSession={handleSelectSession}
+        onNewChat={(cwd) => handleNewSession(`palette-${Date.now()}`, cwd)}
+        onOpenSettings={() => setSettingsConfigOpen(true)}
+        onExport={handleViewFullHistory}
+      />
+    )}
     {settingsConfigOpen && (
       <SettingsConfig
         cwd={projectTrustCwd}
