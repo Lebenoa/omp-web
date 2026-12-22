@@ -146,6 +146,52 @@ function nextPreference(preference: ThemePreference): ThemePreference {
   return PREFERENCE_CYCLE[(index + 1) % PREFERENCE_CYCLE.length];
 }
 
+/** Apply a theme mode with the splash transition; the cycle button and the
+ * settings segmented control share this path. */
+function applyPreference(preference: ThemePreference, origin?: ToggleOrigin): void {
+  const nextTheme = resolveTheme(preference);
+
+  const apply = () => {
+    setThemeState(preference, nextTheme, true);
+  };
+
+  const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const supportsVT = typeof document.startViewTransition === "function";
+
+  if (!supportsVT || reduceMotion) {
+    apply();
+    return;
+  }
+
+  const x = origin?.x ?? window.innerWidth / 2;
+  const y = origin?.y ?? window.innerHeight / 2;
+  const endRadius = Math.hypot(
+    Math.max(x, window.innerWidth - x),
+    Math.max(y, window.innerHeight - y),
+  );
+
+  const transition = document.startViewTransition(apply);
+  transition.ready
+    .then(() => {
+      document.documentElement.animate(
+        {
+          clipPath: [
+            `circle(0px at ${x}px ${y}px)`,
+            `circle(${endRadius}px at ${x}px ${y}px)`,
+          ],
+        },
+        {
+          duration: 450,
+          easing: "cubic-bezier(0.22, 0.61, 0.36, 1)",
+          pseudoElement: "::view-transition-new(root)",
+        },
+      );
+    })
+    .catch(() => {
+      // transition cancelled — ignore
+    });
+}
+
 export async function refreshOmpTheme(cwd?: string | null): Promise<void> {
   const requestId = ++themeRequestId;
   const query = cwd ? `?cwd=${encodeURIComponent(cwd)}` : "";
@@ -187,54 +233,19 @@ export function useTheme(options?: { cwd?: string | null; syncWithOmp?: boolean 
 
   const toggleTheme = useCallback((origin?: ToggleOrigin) => {
     const current = ensureState();
-    const nextPref = nextPreference(current.preference);
-    const nextTheme = resolveTheme(nextPref);
+    applyPreference(nextPreference(current.preference), origin);
+  }, []);
 
-    const apply = () => {
-      setThemeState(nextPref, nextTheme, true);
-    };
-
-    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-    const supportsVT = typeof document.startViewTransition === "function";
-
-    if (!supportsVT || reduceMotion) {
-      apply();
-      return;
-    }
-
-    const x = origin?.x ?? window.innerWidth / 2;
-    const y = origin?.y ?? window.innerHeight / 2;
-    const endRadius = Math.hypot(
-      Math.max(x, window.innerWidth - x),
-      Math.max(y, window.innerHeight - y),
-    );
-
-    const transition = document.startViewTransition(apply);
-    transition.ready
-      .then(() => {
-        document.documentElement.animate(
-          {
-            clipPath: [
-              `circle(0px at ${x}px ${y}px)`,
-              `circle(${endRadius}px at ${x}px ${y}px)`,
-            ],
-          },
-          {
-            duration: 450,
-            easing: "cubic-bezier(0.22, 0.61, 0.36, 1)",
-            pseudoElement: "::view-transition-new(root)",
-          },
-        );
-      })
-      .catch(() => {
-        // transition cancelled — ignore
-      });
+  /** Direct switch to a theme mode (the settings segmented control). */
+  const setPreference = useCallback((preference: ThemePreference) => {
+    applyPreference(preference);
   }, []);
 
   return {
     theme: snapshot.theme,
     preference: snapshot.preference,
     toggleTheme,
+    setPreference,
     isDark: snapshot.theme === "dark",
   };
 }

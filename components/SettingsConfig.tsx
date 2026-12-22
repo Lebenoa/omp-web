@@ -7,6 +7,7 @@ import { PluginsConfig } from "./PluginsConfig";
 import { AccessConfig } from "./AccessConfig";
 import { SearchableSelect } from "./SearchableSelect";
 import { refreshOmpTheme, useTheme } from "@/hooks/useTheme";
+import { useI18n } from "@/hooks/useI18n";
 import { refreshDisplaySettings } from "@/hooks/useDisplaySettings";
 import { sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client";
 import type {
@@ -203,7 +204,8 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
   const [saveErrors, setSaveErrors] = useState<Record<string, string>>({});
   const [needsReload, setNeedsReload] = useState(false);
   const [reloading, setReloading] = useState(false);
-  const { theme, toggleTheme } = useTheme();
+  const { theme, preference, toggleTheme, setPreference } = useTheme();
+  const { locale, setLocale, supportedLocales } = useI18n();
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -291,6 +293,36 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
       <div className={styles.scrollContent}>
         <header className={styles.contentHeader}><h2 className={styles.contentTitle}>Themes</h2><p className={styles.contentDescription}>The web interface uses the same dark and light theme mappings as omp. Changes are persisted to <code>~/.omp/agent/config.yml</code> and applied here immediately.</p></header>
         <div className={styles.settingsBody}>
+          <div className={styles.group}>
+            <h3 className={styles.groupTitle}>Interface</h3>
+            <div className={styles.settingRow}>
+              <div>
+                <div className={styles.settingLabel}>Theme mode</div>
+                <div className={styles.settingDescription}>Menus, panels and chat theme for the web interface. The mapping the theme uses is configured below.</div>
+              </div>
+              <div className={styles.settingControl}><div className={styles.multiSelect} style={{ flexWrap: "nowrap" }}>
+                {(["light", "dark", "auto"] as const).map((mode) => (
+                  <span key={mode} className={styles.choice} data-selected={preference === mode}>
+                    <button type="button" className={styles.choiceToggle} onClick={() => setPreference(mode)}>{mode === "auto" ? "System" : mode === "light" ? "Light" : "Dark"}</button>
+                  </span>
+                ))}
+              </div></div>
+            </div>
+            <div className={styles.settingRow}>
+              <div>
+                <div className={styles.settingLabel}>Language</div>
+                <div className={styles.settingDescription}>Language of the web interface.</div>
+              </div>
+              <div className={styles.settingControl}>
+                <SearchableSelect
+                  value={locale}
+                  ariaLabel="Language"
+                  options={supportedLocales.map((plugin) => ({ value: plugin.id, label: plugin.label }))}
+                  onChange={(value) => setLocale(value as Parameters<typeof setLocale>[0])}
+                />
+              </div>
+            </div>
+          </div>
           <div className={styles.themeGrid}>{(["dark", "light"] as const).map((mode) => {
             const field = settings.fields.find((item) => item.path === `theme.${mode}`)!;
             const palette = settings.theme.palettes[mode];
