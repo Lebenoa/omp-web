@@ -465,6 +465,28 @@ function McpSettings({ cwd, sessionId, runtimeId, onRuntimeIdentity, onReloaded 
         : item);
     return updated.filter((item) => item.editable !== false).map(({ name: serverName, config }) => ({ name: serverName, config }));
   };
+  const reloadSessionMcp = async (): Promise<void> => {
+    if (!sessionId) return;
+    const binding = { current: runtimeId ?? null, onIdentity: onRuntimeIdentity };
+    try {
+      const result = await sendAgentCommand<{ success?: boolean; connected?: string[]; errors?: Record<string, string> }>(
+        sessionId,
+        { type: "reload_mcp" },
+        binding,
+      );
+      const errors = result?.errors ?? {};
+      const failed = Object.entries(errors);
+      if (failed.length) {
+        setError(`Reloaded, but some servers failed: ${failed.map(([name, message]) => `${name} (${message})`).join(", ")}`);
+      }
+      onReloaded?.(binding.current);
+    } catch (caught) {
+      // A session too old to know the command still got the config write;
+      // surface the failure instead of pretending the reload happened.
+      setError(`MCP config saved, but the session reload failed: ${caught instanceof Error ? caught.message : String(caught)}`);
+    }
+  };
+
   const save = async () => {
     if (!currentScope) return;
     const built = buildConfigFromForm();
@@ -481,6 +503,7 @@ function McpSettings({ cwd, sessionId, runtimeId, onRuntimeIdentity, onReloaded 
       const result = await response.json() as { error?: string };
       if (!response.ok || result.error) throw new Error(result.error ?? `HTTP ${response.status}`);
       await load();
+      await reloadSessionMcp();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {
@@ -501,11 +524,7 @@ function McpSettings({ cwd, sessionId, runtimeId, onRuntimeIdentity, onReloaded 
       const result = await response.json() as { error?: string };
       if (!response.ok || result.error) throw new Error(result.error ?? `HTTP ${response.status}`);
       await load();
-      if (sessionId) {
-        const binding = { current: runtimeId ?? null, onIdentity: onRuntimeIdentity };
-        await sendAgentCommand(sessionId, { type: "reload" }, binding);
-        onReloaded?.(binding.current);
-      }
+      await reloadSessionMcp();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     } finally {

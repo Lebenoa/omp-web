@@ -1130,6 +1130,20 @@ export class AgentSessionWrapper {
         return { success: true };
       }
 
+      case "reload_mcp": {
+        // `session.reloadMCPServers()` disconnects every configured server,
+        // rediscovers configs (mcp.json as just written) and rebinds the MCP
+        // tools, so the next prompt carries the new servers. Resolves
+        // undefined when the session borrows or disables MCP.
+        const result = await this.inner.reloadMCPServers?.();
+        invalidateModelsCache();
+        return {
+          success: true,
+          connected: result?.connectedServers ?? [],
+          errors: result ? Object.fromEntries(result.errors) : {},
+        };
+      }
+
       case "abort_compaction": {
         this.inner.abortCompaction();
         return null;

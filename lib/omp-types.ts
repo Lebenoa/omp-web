@@ -39,6 +39,12 @@ export interface ToolInfo {
   description: string;
 }
 
+/** Shape of omp's `MCPLoadResult` that `reloadMCPServers()` resolves to. */
+export interface McpReloadResultLike {
+  connectedServers: string[];
+  errors: Map<string, string>;
+}
+
 export interface NavigateTreeResult {
   editorText?: string;
   cancelled: boolean;
@@ -166,6 +172,11 @@ export interface AgentSessionLike {
   readonly bindExtensions?: unknown;
   reload(options?: { beforeSessionStart?: () => void | Promise<void> }): Promise<void>;
   refreshSkills?(): Promise<void>;
+  /**
+   * Reconnect the owned MCP manager against the current config and rebind MCP
+   * tools. Resolves `undefined` when the session borrows or disables MCP.
+   */
+  reloadMCPServers?(): Promise<McpReloadResultLike | undefined>;
   subscribe(listener: (event: AgentSessionEvent) => void): () => void;
   prompt(text: string, options?: {
     images?: Array<{ type: "image"; data: string; mimeType: string }>;
