@@ -21,6 +21,8 @@ import { countToolCallBlocks, getAssistantErrorMessage, getDisplayableAssistantB
 import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-files";
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
+import { TranscriptFindBar } from "./TranscriptFindBar";
+import { findInTranscript } from "@/lib/transcript-find";
 import { ChatInput, buildEditingLabel, getUserMessageText, type AttachedImage, type ChatInputHandle } from "./ChatInput";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { OmpWordmark } from "./OmpWordmark";
@@ -281,6 +283,13 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
   const sentinelRef = useRef<HTMLDivElement>(null);
   const prevScrollDistanceRef = useRef<number | null>(null);
 
+  // In-transcript find: the strip highlights every matching message row and
+  // jumps between them through the same grow-window + scroll path as external
+  // jumps (jumpEntryId below feeds the effects that used to watch highlightEntryId).
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
+  const [findIdx, setFindIdx] = useState(0);
+
   // IntersectionObserver on the sentinel div at the top of the message list.
   // When it becomes visible, load the next page of older messages.
   useEffect(() => {
@@ -301,27 +310,52 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
     return () => observer.disconnect();
   }, [visibleCount, messages.length, scrollContainerRef]);
 
-  // A jump from the progress panel can target a message the lazy window has not
-  // rendered yet. Grow the window to the whole transcript (it is already in
-  // memory) and scroll once the anchor exists; a jump that silently misses is
-  // worse than rendering more rows.
+  // A jump from the progress panel or the in-transcript find can target a
+  // message the lazy window has not rendered yet. Grow the window to the whole
+  // transcript (it is already in memory) and scroll once the anchor exists; a
+  // jump that silently misses is worse than rendering more rows.
+  const findHits = useMemo(
+    () => (findOpen && findQuery.trim() ? findInTranscript(messages, entryIds, findQuery) : []),
+    [findOpen, findQuery, messages, entryIds],
+  );
+  const findHitSet = useMemo(() => new Set(findHits.map((h) => h.entryId)), [findHits]);
+  const findCurrent = findHits.length > 0 ? findHits[Math.min(findIdx, findHits.length - 1)] : null;
+  const jumpEntryId = findCurrent ? findCurrent.entryId : highlightEntryId;
+
+  const openFind = useCallback(() => setFindOpen(true), []);
+  const closeFind = useCallback(() => {
+    setFindOpen(false);
+    setFindQuery("");
+    setFindIdx(0);
+  }, []);
+  const moveFind = useCallback(
+    (dir: 1 | -1) => {
+      setFindIdx((prev) => (findHits.length === 0 ? 0 : (prev + dir + findHits.length) % findHits.length));
+    },
+    [findHits.length],
+  );
+  const changeFindQuery = useCallback((q: string) => {
+    setFindQuery(q);
+    setFindIdx(0);
+  }, []);
+
   useEffect(() => {
-    if (!highlightEntryId) return;
-    if (entryIds.indexOf(highlightEntryId) < 0) return;
+    if (!jumpEntryId) return;
+    if (entryIds.indexOf(jumpEntryId) < 0) return;
     setVisibleCount(Number.MAX_SAFE_INTEGER);
-  }, [highlightEntryId, entryIds]);
+  }, [jumpEntryId, entryIds]);
 
   // Scroll to the highlighted entry once it is actually mounted. This runs after
   // the commit that rendered it, which is why it lives here rather than in the
   // click handler (where the node does not exist yet).
   useEffect(() => {
-    if (!highlightEntryId) return;
+    if (!jumpEntryId) return;
     const container = scrollContainerRef.current;
     if (!container) return;
-    const anchor = container.querySelector<HTMLElement>(`[data-entry-id="${highlightEntryId}"]`);
+    const anchor = container.querySelector<HTMLElement>(`[data-entry-id="${jumpEntryId}"]`);
     if (!anchor) return;
     container.scrollTop = Math.max(0, anchor.offsetTop - container.clientHeight / 2);
-  }, [highlightEntryId, visibleCount, scrollContainerRef]);
+  }, [jumpEntryId, visibleCount, scrollContainerRef]);
 
   // After visibleCount increases (more messages prepended), restore the
   // scroll position so the viewport doesn't jump.
@@ -331,7 +365,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
     if (!container) return;
     container.scrollTop = restoreScrollTop(container.scrollHeight, prevScrollDistanceRef.current);
     prevScrollDistanceRef.current = null;
-  }, [visibleCount, scrollContainerRef, highlightEntryId]);
+  }, [visibleCount, scrollContainerRef, jumpEntryId]);
   // Push session stats up to AppShell for the top bar.
   // Compare scalar fields to avoid loops from new object identity each render.
   const statsKey = sessionStats
@@ -600,6 +634,17 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
         </div>
       ) : (
       <>
+      {findOpen && (
+        <TranscriptFindBar
+          query={findQuery}
+          onChange={changeFindQuery}
+          count={findHits.length}
+          position={findHits.length > 0 ? Math.min(findIdx, findHits.length - 1) + 1 : 0}
+          onPrev={() => moveFind(-1)}
+          onNext={() => moveFind(1)}
+          onClose={closeFind}
+        />
+      )}
       <div className="relative flex min-w-0 flex-1 overflow-hidden">
         <div
           style={{
@@ -616,6 +661,20 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
             <NoticeShelf notices={notices} floating align="right" />
           </div>
         </div>
+        <button
+          type="button"
+          className={findOpen ? "file-viewer-icon-button find-toggle is-active" : "file-viewer-icon-button find-toggle"}
+          aria-label="Find in transcript"
+          aria-pressed={findOpen}
+          title="Find in transcript"
+          onClick={() => (findOpen ? closeFind() : openFind())}
+          style={{ position: "absolute", top: 10, right: 12, zIndex: 40 }}
+        >
+          <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <circle cx="6" cy="6" r="4.2" stroke="currentColor" strokeWidth="1.4" />
+            <path d="M9.3 9.3 L12.4 12.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+          </svg>
+        </button>
         <div ref={scrollContainerRef} className="chat-session-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 [scrollbar-width:none]">
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div style={{ width: "100%", minWidth: 0, maxWidth: 820, margin: "0 auto" }}>
@@ -650,8 +709,14 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
                   }
                 }
                 if (options.showTimestamp !== undefined) showTimestamp = options.showTimestamp;
+                const isFindHit = findOpen && findHitSet.has(entryIds[idx]);
+                const isFindCurrent = findCurrent !== null && findCurrent.entryId === entryIds[idx];
                 return (
-                  <div key={`${keyPrefix}-wrap-${idx}`} data-entry-id={entryIds[idx]}>
+                  <div
+                    key={`${keyPrefix}-wrap-${idx}`}
+                    data-entry-id={entryIds[idx]}
+                    className={isFindHit ? (isFindCurrent ? "find-row is-current" : "find-row") : undefined}
+                  >
                   <MessageView
                     key={`${keyPrefix}-view-${idx}`}
                     message={msg}

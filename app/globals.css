@@ -2622,3 +2622,25 @@ span.linenumber {
   font-size: 10.5px;
   color: var(--text-dim);
 }
+
+/* In-transcript find: matched rows tinted, the current row emphasized with a
+   left accent border. Row-level on purpose: markdown content is composed
+   dynamically, so text-span highlighting would fight the renderers. */
+.find-row {
+  background-color: color-mix(in srgb, var(--accent) 5%, transparent);
+  border-radius: 8px;
+}
+.find-row.is-current {
+  background-color: color-mix(in srgb, var(--accent) 13%, transparent);
+  box-shadow: inset 2.5px 0 0 var(--accent);
+}
+.find-toggle.is-active {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+.find-toggle.is-active:hover {
+  color: var(--accent) !important;
+}
+.transcript-find-bar:focus-within .transcript-find-icon {
+  color: var(--accent);
+}
