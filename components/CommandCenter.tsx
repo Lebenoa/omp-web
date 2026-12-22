@@ -26,7 +26,7 @@ interface CommandCenterProps {
 }
 
 /** Case-insensitive subsequence match, so "tdlst" finds "TodoList". */
-function matches(query: string, text: string): boolean {
+export function matches(query: string, text: string): boolean {
   const q = query.toLowerCase();
   const hay = text.toLowerCase();
   if (q.length === 0) return true;
