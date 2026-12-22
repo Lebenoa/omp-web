@@ -37,6 +37,10 @@ import { persistExplicitStartupPreferences } from "./startup-preferences";
 import type { SlashCommandInfo } from "./omp-types";
 import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./omp-types";
 import { GoalModeController } from "./goal-mode";
+import { WebPlanController } from "./plan-mode";
+import { WebLoopController } from "./loop-mode";
+import { reconnectMcpManagerServer } from "@oh-my-pi/pi-coding-agent/mcp/oauth-reauth";
+import type { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
 import type {
   ExtensionAskDialogResult,
   ExtensionUiRequest,
@@ -289,6 +293,11 @@ export class AgentSessionWrapper {
   // Keep a bounded per-session copy so state requests can still expose history.
   private readonly subagentHistory = new Map<string, SubagentSnapshot>();
   private goalModeController: GoalModeController | null = null;
+  private planModeController: WebPlanController | null = null;
+  private loopModeController: WebLoopController | null = null;
+  /** This session's MCP manager, created lazily for /mcp reauth + reconnects. */
+  private mcpManager: MCPManager | null = null;
+  private mcpManagerLoading: Promise<MCPManager | null> | null = null;
   private _alive = true;
 
   constructor(
@@ -435,7 +444,7 @@ export class AgentSessionWrapper {
       if (IDLE_RESET_EVENT_TYPES.has(event.type)) this.resetIdleTimer();
       this.emit(event);
       if (RUNNING_STATE_EVENT_TYPES.has(event.type)) notifyRunningChange();
-      void this.goalMode.handleSessionEvent(event).catch((error) => {
+      this.loopMode.observe(sessionEvent);      void this.goalMode.handleSessionEvent(event).catch((error) => {
         console.error(
           "[omp-web] goal mode failed to handle a session event:",
           error instanceof Error ? error.message : error,
@@ -578,6 +587,52 @@ export class AgentSessionWrapper {
   }
 
   /**
+   * Plan mode lives server-side so `/plan` reaches the same proposal dialog the
+   * approved-plan flow already uses; the controller owns the tool-set swap.
+   */
+  private get planMode(): WebPlanController {
+    if (!this.planModeController) {
+      this.planModeController = new WebPlanController(this.inner, (title) => this.handlePlanProposal(title));
+    }
+    return this.planModeController;
+  }
+  /** Loop mode re-sends prompts through omp's own RPC loop controller. */
+  private get loopMode(): WebLoopController {
+    if (!this.loopModeController) {
+      this.loopModeController = new WebLoopController(this.inner, (event) => this.emit(event));
+    }
+    return this.loopModeController;
+  }
+
+  /**
+   * The session's MCP manager for `/mcp reauth` and reconnects. `hasUI: true`
+   * defers discovery in the SDK, so this runs it on first need; a manager the
+   * SDK already created (deferred startup) is reused, not duplicated.
+   */
+  private getMcpManager(): Promise<MCPManager | null> {
+    const existing = (this.inner as unknown as { mcpManager?: MCPManager | null }).mcpManager;
+    if (existing) {
+      this.mcpManager = existing;
+      return Promise.resolve(existing);
+    }
+    if (this.mcpManagerLoading) return this.mcpManagerLoading;
+    this.mcpManagerLoading = (async () => {
+      const { discoverAndLoadMCPTools } = await import("@oh-my-pi/pi-coding-agent/mcp/loader");
+      const settings = await getSettingsForCwd(this.cwd);
+      const authStorage = (this.inner.modelRegistry as unknown as { authStorage: import("@oh-my-pi/pi-coding-agent").AuthStorage }).authStorage;
+      const { manager } = await discoverAndLoadMCPTools(this.cwd, {
+        authStorage,
+        enableProjectConfig: true,
+        settings,
+      });
+      this.mcpManager = manager;
+      (this.inner as unknown as { mcpManager?: MCPManager | null }).mcpManager = manager;
+      return manager;
+    })();
+    return this.mcpManagerLoading;
+  }
+
+  /**
    * Send one goal continuation turn. It is a hidden custom message rather than
    * a prompt so it does not appear as something the operator typed, but the
    * browser must still see the session go busy, exactly as for a real prompt.
@@ -625,7 +680,7 @@ export class AgentSessionWrapper {
         state = {
           enabled: true,
           planFilePath,
-          workflow: persistedMode.data?.workflow === "sequential" ? "sequential" : "parallel",
+          workflow: persistedMode.data?.workflow === "iterative" ? "iterative" : "parallel",
           reentry: true,
         };
         this.inner.setPlanModeState?.(state);
@@ -1089,7 +1144,14 @@ export class AgentSessionWrapper {
           output: (text) => {
             output.push(text);
           },
-          refreshCommands: () => {},
+          // A command that changed what is available (skills reload, /mcp add)
+          // re-advertises the palette to the browser instead of leaving it stale.
+          refreshCommands: () => {
+            this.emit({
+              type: "available_commands_update",
+              commands: [],
+            } as unknown as AgentEvent);
+          },
           reloadPlugins: async () => {
             await this.waitForExtensionsBound();
             this.extensionStatuses.clear();
@@ -1098,6 +1160,39 @@ export class AgentSessionWrapper {
             await this.inner.refreshSkills?.();
             this.applyForcedEmptySystemPrompt();
             invalidateModelsCache();
+          },
+          // /mcp reauth: reconnect the live manager server so the fresh
+          // credential applies without a session restart.
+          mcpManager: await this.getMcpManager() ?? undefined,
+          reconnectMcpServer: async (mcpName, selected) => {
+            const manager = await this.getMcpManager();
+            if (!manager) return undefined;
+            const state = await reconnectMcpManagerServer(manager, mcpName, selected);
+            if (state) await this.inner.refreshMCPTools?.(manager.getTools());
+            return state;
+          },
+          // /plan enters and leaves through the controller that owns the
+          // tool-set swap and the proposal handler lifetime.
+          setPlanMode: (enabled) => this.planMode.setEnabled(enabled),
+          // /loop and /goal run through omp's own RPC controllers, matching
+          // `omp --mode rpc`; /goal keeps its existing browser controller for
+          // show/pause/resume but delegates loop to the SDK.
+          runLoopCommand: (args) => this.loopMode.command(args),
+          runGoalCommand: async (args) => {
+            const goalResult = await this.goalMode.handleCommand(args);
+            return goalResult as { message?: string; prompt?: string };
+          },
+          startGuidedGoal: async (initial) => {
+            // The interview flow belongs to omp's goal controller; without the
+            // full controller wired, fall back to treating the objective as a
+            // direct goal set.
+            const result = await this.goalMode.handleCommand(`set ${initial}`);
+            return result.prompt ?? "";
+          },
+          runCommandInBackground: (task) => {
+            // MCP reauth waits on a browser flow for up to five minutes; run it
+            // detached so the serialized command queue stays free for `abort`.
+            void task().catch(() => {});
           },
         });
         if (result === false) return { handled: false, output };

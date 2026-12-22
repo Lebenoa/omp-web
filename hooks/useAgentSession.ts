@@ -19,7 +19,7 @@ import { canApplySessionIdentity, isPromptRejectedError, sendAgentCommand, type 
 import { rememberSessionContinuation, clearSessionContinuation } from "@/lib/workspace-memory";
 import { getToolNamesForPreset, type ToolEntry } from "@/lib/tool-presets";
 import type { ContextUsage, GoalStatusInfo, SessionStatsInfo, SlashCommandInfo } from "@/lib/omp-types";
-import type { ProgressPhase } from "@/lib/agent-progress";
+import { isTodoStatus, type ProgressPhase, type TodoStatus } from "@/lib/agent-progress";
 import type { ModelRoleAssignment } from "@/lib/api-types";
 
 export interface SessionData {
@@ -1422,6 +1422,31 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       case "goal_status":
         setGoalStatus((event.status as GoalStatusInfo | null | undefined) ?? null);
+        break;
+      case "todo_updated": {
+        // Todos committed outside the `todo` tool result path (eval cells,
+        // Cursor sync, /todo, set_todos, subagents). Same shape as get_state's
+        // todoPhases, so the progress panel updates live between polls. An
+        // unrecognized status is normalized to pending by the parser's filter.
+        const phases = (event as { phases?: Array<{ name: string; tasks?: Array<{ content: string; status: string; blocker?: string; details?: string }> }> }).phases;
+        if (Array.isArray(phases)) {
+          setTodoPhases(phases.map((phase) => ({
+            name: phase.name,
+            tasks: (phase.tasks ?? [])
+              .filter((task) => typeof task?.content === "string" && isTodoStatus(task.status))
+              .map((task) => ({
+                content: task.content,
+                status: task.status as TodoStatus,
+                ...(task.blocker !== undefined ? { blocker: task.blocker } : {}),
+                ...(task.details !== undefined ? { details: task.details } : {}),
+              })),
+          })));
+        }
+        break;
+      }
+      case "loop_updated":
+        // Loop state surfaces through get_state polling; nothing to render yet,
+        // but the event must not fall through to the unknown-event warning.
         break;
       case "agent_settled": {
         const agentWasActive = sdkAgentActiveRef.current;

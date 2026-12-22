@@ -5,6 +5,9 @@ import type {
   SlashCommandInfo as OmpSlashCommandInfo,
   Theme,
 } from "@oh-my-pi/pi-coding-agent";
+// The browser stream treats SDK events as open records; re-exported so the
+// mode controllers can type their emitters against the same shape.
+export type { AgentSessionEvent };
 import type { GoalModeState } from "@oh-my-pi/pi-coding-agent/goals/state";
 import type { Goal } from "@oh-my-pi/pi-coding-agent/tools/details/goal";
 import type { ExtensionAskDialogQuestion, ExtensionAskDialogResult } from "./types";
@@ -177,6 +180,8 @@ export interface AgentSessionLike {
    * tools. Resolves `undefined` when the session borrows or disables MCP.
    */
   reloadMCPServers?(): Promise<McpReloadResultLike | undefined>;
+  /** Rebind the session's MCP tools after a manager reconnect or reload. */
+  refreshMCPTools?(tools: unknown[]): Promise<void>;
   subscribe(listener: (event: AgentSessionEvent) => void): () => void;
   prompt(text: string, options?: {
     images?: Array<{ type: "image"; data: string; mimeType: string }>;
@@ -219,13 +224,13 @@ export interface AgentSessionLike {
   getPlanModeState?(): {
     enabled: boolean;
     planFilePath: string;
-    workflow?: "parallel" | "sequential";
+    workflow?: "parallel" | "iterative";
     reentry?: boolean;
   } | undefined;
   setPlanModeState?(state: {
     enabled: boolean;
     planFilePath: string;
-    workflow?: "parallel" | "sequential";
+    workflow?: "parallel" | "iterative";
     reentry?: boolean;
   } | undefined): void;
   setPlanProposalHandler?(handler: ((title: string) => Promise<{
