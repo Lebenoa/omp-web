@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useState, useRef, useEffect, useMemo } from "react";
+import { memo, useState, useRef, useEffect, useMemo, type CSSProperties } from "react";
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import { MarkdownBody } from "./MarkdownBody";
@@ -81,6 +81,22 @@ function estimateUpdatedTokens(previous: TokenEstimateCacheEntry | undefined, te
 
 const MAX_THINKING_CACHE_ENTRIES = 100;
 const thinkingContentCache = new Map<string, Promise<string>>();
+
+/** Shared collapse-header style for the tool call cards (bash and generic). */
+const TOOL_CARD_HEADER_STYLE: CSSProperties = {
+  display: "flex",
+  alignItems: "center",
+  gap: 7,
+  width: "100%",
+  padding: "6px 10px",
+  background: "none",
+  border: "none",
+  color: "var(--text-muted)",
+  cursor: "pointer",
+  fontSize: 12,
+  textAlign: "left",
+  minWidth: 0,
+};
 
 // Messages larger than this skip markdown rendering entirely. react-markdown +
 // KaTeX + syntax highlighting on multi-hundred-KB payloads (e.g. pasted HAR or
@@ -779,6 +795,7 @@ function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
   blockIndex: number;
 }) {
   const { t } = useI18n();
+  const [collapsed, setCollapsed] = useState(false);
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(block.deferred === true);
   const [error, setError] = useState<string | null>(null);
@@ -823,19 +840,32 @@ function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
 
   return (
     <div className="markdown-thinking" aria-label={t("i18n.thinking")}>
-      <div className="markdown-thinking-content">
-        {loading ? (
-          <span className="markdown-thinking-status">{t("i18n.loadingThinking")}</span>
-        ) : error ? (
-          <span className="markdown-thinking-error">{error}</span>
-        ) : hasText ? (
-          <MarkdownBody className="markdown-thinking-body">{text}</MarkdownBody>
-        ) : (
-          <span className="markdown-thinking-status">{t("chat.thinking")}</span>
+      <button
+        type="button"
+        className="markdown-thinking-toggle"
+        onClick={() => setCollapsed((v) => !v)}
+        aria-expanded={!collapsed}
+      >
+        <svg className="markdown-thinking-chevron" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <polyline points="2 3.5 5 6.5 8 3.5" />
+        </svg>
+        <span>{t("i18n.thinking")}</span>
+        {duration !== undefined && hasText && (
+          <span className="markdown-thinking-duration">{duration}s</span>
         )}
-      </div>
-      {duration !== undefined && hasText && (
-        <span className="markdown-thinking-duration">{duration}s</span>
+      </button>
+      {!collapsed && (
+        <div className="markdown-thinking-content">
+          {loading ? (
+            <span className="markdown-thinking-status">{t("i18n.loadingThinking")}</span>
+          ) : error ? (
+            <span className="markdown-thinking-error">{error}</span>
+          ) : hasText ? (
+            <MarkdownBody className="markdown-thinking-body">{text}</MarkdownBody>
+          ) : (
+            <span className="markdown-thinking-status">{t("chat.thinking")}</span>
+          )}
+        </div>
       )}
     </div>
   );
@@ -851,6 +881,9 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
     normalizedToolName.includes("str_replace") ||
     normalizedToolName.includes("replace_editor");
   const [expanded, setExpanded] = useState(isEditTool);
+  // Bash defaults open like today; pending runs stay open so live output is
+  // never hidden behind a collapsed header.
+  const [bashExpanded, setBashExpanded] = useState(true);
   const inputStr = JSON.stringify(block.input, null, 2);
   const isTodoTool = normalizedToolName === "todo" || normalizedToolName.endsWith(".todo") || normalizedToolName.endsWith("_todo");
   const isBashTool = normalizedToolName === "bash" || normalizedToolName.startsWith("bash ") || normalizedToolName.endsWith(".bash") || normalizedToolName.endsWith("_bash");
@@ -874,15 +907,45 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
   const isError = result?.isError ?? false;
 
   if (isBashTool) {
+    const commandText = isRecord(block.input) && typeof block.input.command === "string" ? block.input.command : "";
+    // A pending command has no result yet: keep its live output visible no
+    // matter what the user toggled.
+    const showBody = bashExpanded || !result;
     return (
-      <ConsoleOutputPreview
-        command={isRecord(block.input) && typeof block.input.command === "string" ? block.input.command : ""}
-        output={resultText ?? ""}
-        pending={!result}
-        isError={isError}
-        duration={duration}
-        local={normalizedToolName.includes("(local)")}
-      />
+      <div style={{
+        borderRadius: 7,
+        overflow: "hidden",
+        fontSize: 12,
+        border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid rgba(34,197,94,0.25)",
+      }}>
+        <button
+          onClick={() => setBashExpanded((v) => !v)}
+          aria-expanded={showBody}
+          style={TOOL_CARD_HEADER_STYLE}
+        >
+          <ToolBlockIcon toolName={block.toolName} isError={isError} />
+          <span style={{ color: isError ? "#f87171" : "#16a34a", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}>
+            {block.toolName}
+          </span>
+          <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+            {commandText}
+          </span>
+          <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: showBody ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>
+            <polyline points="2 3.5 5 6.5 8 3.5" />
+          </svg>
+        </button>
+        {showBody && (
+          <ConsoleOutputPreview
+            inset
+            command={commandText}
+            output={resultText ?? ""}
+            pending={!result}
+            isError={isError}
+            duration={duration}
+            local={normalizedToolName.includes("(local)")}
+          />
+        )}
+      </div>
     );
   }
 
@@ -908,20 +971,7 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
       <button
         onClick={() => setExpanded((v) => !v)}
         aria-expanded={expanded}
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: 7,
-          width: "100%",
-          padding: "6px 10px",
-          background: "none",
-          border: "none",
-          color: "var(--text-muted)",
-          cursor: "pointer",
-          fontSize: 12,
-          textAlign: "left",
-          minWidth: 0,
-        }}
+        style={TOOL_CARD_HEADER_STYLE}
       >
         <ToolBlockIcon toolName={block.toolName} isError={isError} />
 
@@ -1197,6 +1247,7 @@ function isTodoPreviewStatus(value: unknown): value is TodoPreviewStatus {
 }
 
 function TodoChecklistPreview({ phases }: { phases: TodoPreviewPhase[] }) {
+  const [collapsed, setCollapsed] = useState(false);
   const totalTasks = phases.reduce((sum, phase) => sum + phase.tasks.length, 0);
   const completedTasks = phases.reduce(
     (sum, phase) => sum + phase.tasks.filter((task) => task.status === "completed").length,
@@ -1205,7 +1256,7 @@ function TodoChecklistPreview({ phases }: { phases: TodoPreviewPhase[] }) {
 
   return (
     <div className="todo-checklist-preview" role="list" aria-label={`Todo ${totalTasks} tasks`}>
-      <div className="todo-checklist-header">
+      <button type="button" className={`todo-checklist-header is-toggle`} aria-expanded={!collapsed} onClick={() => setCollapsed((v) => !v)}>
         <svg className="todo-checklist-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
           <path d="M5.5 3.25h7M5.5 7h7M5.5 10.75h7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
           <path d="m1.5 3.1 1 1 1.7-1.9M1.5 6.85l1 1 1.7-1.9M1.5 10.6l1 1 1.7-1.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
@@ -1215,17 +1266,22 @@ function TodoChecklistPreview({ phases }: { phases: TodoPreviewPhase[] }) {
         {completedTasks > 0 && completedTasks < totalTasks && (
           <span className="todo-checklist-progress">{completedTasks}/{totalTasks}</span>
         )}
-      </div>
-      <div className="todo-checklist-body">
-        {phases.map((phase, phaseIndex) => (
-          <div key={`${phase.name}-${phaseIndex}`} className="todo-checklist-phase">
-            {phases.length > 1 && <div className="todo-checklist-phase-name">{phase.name}</div>}
-            {phase.tasks.map((task, taskIndex) => (
-              <TodoChecklistRow key={`${task.content}-${taskIndex}`} task={task} />
-            ))}
-          </div>
-        ))}
-      </div>
+        <svg className="todo-checklist-chevron" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <polyline points="2 3.5 5 6.5 8 3.5" />
+        </svg>
+      </button>
+      {!collapsed && (
+        <div className="todo-checklist-body">
+          {phases.map((phase, phaseIndex) => (
+            <div key={`${phase.name}-${phaseIndex}`} className="todo-checklist-phase">
+              {phases.length > 1 && <div className="todo-checklist-phase-name">{phase.name}</div>}
+              {phase.tasks.map((task, taskIndex) => (
+                <TodoChecklistRow key={`${task.content}-${taskIndex}`} task={task} />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -1270,6 +1326,7 @@ function ConsoleOutputPreview({
   isError,
   duration,
   local,
+  inset,
 }: {
   command: string;
   output: string;
@@ -1277,6 +1334,8 @@ function ConsoleOutputPreview({
   isError: boolean;
   duration?: number;
   local?: boolean;
+  /** Rendered inside a tool card: the card's border replaces the panel's own. */
+  inset?: boolean;
 }) {
   const { isDark } = useTheme();
   const { t } = useI18n();
@@ -1285,7 +1344,7 @@ function ConsoleOutputPreview({
   const statusLabel = pending ? t("chat.runningCommand") : isError ? "failed" : "";
 
   return (
-    <div className={`shell-output-preview${isError ? " is-error" : ""}`}>
+    <div className={`shell-output-preview${isError ? " is-error" : ""}${inset ? " is-inset" : ""}`}>
       <div className="shell-command-line">
         <span className="shell-command-prompt" aria-hidden="true">$</span>
         <SyntaxHighlighter

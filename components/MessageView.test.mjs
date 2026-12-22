@@ -78,7 +78,8 @@ test("renders shell blocks as themed terminal content", () => {
     ),
   );
 
-  assert.match(html, /class="shell-output-preview"/);
+  assert.match(html, /class="shell-output-preview/);
+  assert.match(html, /aria-expanded="true"/);
   assert.match(html, /git<\/span>/);
   assert.match(html, /--short/);
   assert.match(html, /Output/);
@@ -204,7 +205,7 @@ test("renders every todo task in an integrated checklist", () => {
   assert.doesNotMatch(html, /… 1/);
 });
 
-test("renders thinking markdown directly without a collapsible card", () => {
+test("renders thinking in a collapsible block, open by default", () => {
   const html = renderToStaticMarkup(
     React.createElement(
       I18nProvider,
@@ -221,6 +222,7 @@ test("renders thinking markdown directly without a collapsible card", () => {
   );
 
   assert.match(html, /class="markdown-thinking"/);
+  assert.match(html, /class="markdown-thinking-toggle"/);
+  assert.match(html, /aria-expanded="true"/);
   assert.match(html, /<strong>Direct thought<\/strong>/);
-  assert.doesNotMatch(html, /aria-expanded/);
 });
