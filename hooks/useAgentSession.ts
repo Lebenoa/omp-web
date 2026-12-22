@@ -460,7 +460,13 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const agentRunningRef = useRef(false);
   const sdkAgentActiveRef = useRef(false);
   const rpcPromptPendingRef = useRef(false);
-  const notifiedPromptRunIdRef = useRef(-1);
+  // One completion announcement per run. The wrapper's prompt_done and the
+  // SDK's agent_settled both describe the same finishing turn, so a plain
+  // prompt used to ring the bell twice; the token bumps whenever a new run
+  // starts (user prompt or agent_start), which keeps extension-injected runs
+  // announcing exactly once too.
+  const runTokenRef = useRef(0);
+  const announcedRunTokenRef = useRef(-1);
   const bashRunningRef = useRef(false);
   const bashRecoveryIdRef = useRef(0);
   const handleAgentEventRef = useRef<((event: AgentEvent) => void) | null>(null);
@@ -1093,8 +1099,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   }, []);
 
   const notifyPromptStage = useCallback((runId: number) => {
-    if (!mountedRef.current || notifiedPromptRunIdRef.current === runId) return false;
-    notifiedPromptRunIdRef.current = runId;
+    // A late prompt_done from an earlier run must not resurrect its
+    // completion; and once the current run announced, its settle must not
+    // announce again.
+    if (!mountedRef.current || runId !== promptRunIdRef.current) return false;
+    if (announcedRunTokenRef.current === runTokenRef.current) return false;
+    announcedRunTokenRef.current = runTokenRef.current;
     onAgentEnd?.(sessionIdRef.current ?? undefined);
     return true;
   }, [onAgentEnd]);
@@ -1194,14 +1204,12 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       sdkAgentActiveRef.current = false;
       optimisticUserMessageKeyRef.current = null;
       const wasRunning = settleUiStage();
-      if (promptWasPending) {
+      if (promptWasPending || (agentWasActive && wasRunning)) {
         notifyPromptStage(runId);
-      } else if (agentWasActive && wasRunning) {
-        onAgentEnd?.(sessionIdRef.current ?? undefined);
       }
       if (sid) scheduleEventStreamClose(sid);
     }
-  }, [loadSession, notifyPromptStage, onAgentEnd, scheduleEventStreamClose, settleUiStage]);
+  }, [loadSession, notifyPromptStage, scheduleEventStreamClose, settleUiStage]);
 
   const waitForPromptSettlement = useCallback(async (sid: string, runId?: number) => {
     await delay(PROMPT_SETTLE_INITIAL_DELAY_MS);
@@ -1384,6 +1392,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       case "agent_start":
         cancelEventStreamGrace();
+        runTokenRef.current += 1;
         sdkAgentActiveRef.current = true;
         agentRunningRef.current = true;
         setAgentRunning(true);
@@ -1460,7 +1469,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           void loadSession(sid);
           scheduleEventStreamClose(sid);
         }
-        if (wasRunning) onAgentEnd?.(sessionIdRef.current ?? undefined);
+        if (wasRunning) notifyPromptStage(promptRunIdRef.current);
         break;
       }
       case "prompt_done":
@@ -1690,7 +1699,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         handleExtensionUiRequest(event as ExtensionUiRequest);
         break;
     }
-  }, [addNotice, cancelEventStreamGrace, handleExtensionUiRequest, loadSession, notifyPromptStage, onAgentEnd, followSessionIdentity, followRuntimeState, refreshContextUsage, scheduleEventStreamClose, settleUiStage]);
+  }, [addNotice, cancelEventStreamGrace, handleExtensionUiRequest, loadSession, notifyPromptStage, followSessionIdentity, followRuntimeState, refreshContextUsage, scheduleEventStreamClose, settleUiStage]);
   handleAgentEventRef.current = handleAgentEvent;
 
   const handleSend = useCallback(async (message: string, images?: AttachedImage[]) => {
@@ -1723,6 +1732,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     setMessages((prev) => [...prev, userMsg]);
     optimisticUserMessageKeyRef.current = userMessageKey(userMsg);
     promptRunIdRef.current = promptRunId;
+    runTokenRef.current += 1;
     setRetryAttempts(0);
     setLastSignAt(Date.now());
     agentRunningRef.current = true;

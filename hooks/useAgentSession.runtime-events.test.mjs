@@ -25,6 +25,7 @@ collect(ast);
 const callbackNames = [
   "closeEvents", "followSessionIdentity", "followRuntimeState", "cancelEventStreamGrace",
   "handleExtensionUiRequest", "handleAgentEvent", "connectEvents", "ensureEventsConnected", "refreshContextUsage",
+  "notifyPromptStage",
 ];
 const helperNames = ["streamReducer", "EventStreamConnectionError"];
 for (const name of callbackNames) assert.ok(callbacks.has(name), `Missing callback: ${name}`);
@@ -78,6 +79,8 @@ function harness({ sessionId = "a", runtimeId = "runtime:r1" } = {}) {
     contextRequestRef: { current: 0 },
     contextUsageRequestIdRef: { current: 0 },
     promptRunIdRef: { current: 1 },
+    runTokenRef: { current: 0 },
+    announcedRunTokenRef: { current: -1 },
     modelSwitchPendingRef: { current: false },
     eventSourceRef: { current: null },
     eventSourceSessionIdRef: { current: null },
@@ -95,6 +98,7 @@ function harness({ sessionId = "a", runtimeId = "runtime:r1" } = {}) {
     rememberSessionContinuation: (...args) => effects.push(["remember", ...args]),
     clearSessionContinuation: (...args) => effects.push(["clear", ...args]),
     onAttentionNeeded: (request) => effects.push(["attention", request]),
+    onAgentEnd: (sessionId) => effects.push(["agentEnd", sessionId]),
     setTimeout: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url) => {
@@ -664,4 +668,33 @@ test("a canonical source can discover R3 on a later reconnect after accepting it
   await tick();
   assert.equal(ensuring.status, "fulfilled");
   assert.equal(h.sources.length, 1);
+});
+
+test("agent_start starts a run and its completion announces exactly once", () => {
+  const h = harness({ sessionId: "a", runtimeId: "runtime:r1" });
+  // A normal prompt: the run opens with agent_start (bumps the run token),
+  // then prompt_done announces and the same run's agent_settled would announce
+  // again — the token dedup must let only the first through.
+  h.handleAgentEvent({ type: "agent_start" });
+  assert.equal(h.bindings.runTokenRef.current, 1);
+  assert.equal(h.notifyPromptStage(1), true);
+  assert.equal(h.notifyPromptStage(1), false);
+  assert.equal(h.notifyPromptStage(1), false);
+
+  const announced = h.effects.filter(([kind]) => kind === "agentEnd");
+  assert.equal(announced.length, 1);
+  assert.deepEqual(announced, [["agentEnd", "a"]]);
+});
+
+test("a new run (agent_start again) may announce its own completion", () => {
+  const h = harness({ sessionId: "a", runtimeId: "runtime:r1" });
+  h.handleAgentEvent({ type: "agent_start" });
+  h.notifyPromptStage(1);
+  assert.equal(h.effects.filter(([kind]) => kind === "agentEnd").length, 1);
+
+  // Next logical turn (extension-injected or another prompt): fresh token, so
+  // its settle announces even though the previous run already did.
+  h.handleAgentEvent({ type: "agent_start" });
+  assert.equal(h.notifyPromptStage(1), true);
+  assert.equal(h.effects.filter(([kind]) => kind === "agentEnd").length, 2);
 });
