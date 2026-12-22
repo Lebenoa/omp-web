@@ -352,7 +352,11 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
     if (!jumpEntryId) return;
     const container = scrollContainerRef.current;
     if (!container) return;
-    const anchor = container.querySelector<HTMLElement>(`[data-entry-id="${jumpEntryId}"]`);
+    // A hit inside a collapsed process group has no row of its own (pure
+    // tool-result entries are dropped there), so fall back to the group
+    // wrapper, which carries every member entry id space-separated.
+    const anchor = container.querySelector<HTMLElement>(`[data-entry-id="${jumpEntryId}"]`)
+      ?? container.querySelector<HTMLElement>(`[data-group-entry-ids~="${jumpEntryId}"]`);
     if (!anchor) return;
     container.scrollTop = Math.max(0, anchor.offsetTop - container.clientHeight / 2);
   }, [jumpEntryId, visibleCount, scrollContainerRef]);
@@ -789,6 +793,9 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
 
                 const processCount = visibleProcessIndices.length + (finalProcessMessage ? 1 : 0);
                 if (processCount > 0) {
+                  const memberEntryIds = entryIds.slice(userIdx, endIdx);
+                  const groupHasFindHit = findOpen && memberEntryIds.some((id) => findHitSet.has(id));
+                  const groupIsFindCurrent = findOpen && findCurrent !== null && memberEntryIds.includes(findCurrent.entryId);
                   const processGroup = (
                     <ProcessDetailsGroup
                       messageCount={processCount}
@@ -801,7 +808,11 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
                     </ProcessDetailsGroup>
                   );
                   rendered.push(
-                    <div key={`process-group-${userIdx}-${finalAssistantIdx}`}>
+                    <div
+                      key={`process-group-${userIdx}-${finalAssistantIdx}`}
+                      data-group-entry-ids={memberEntryIds.join(" ")}
+                      className={groupHasFindHit ? (groupIsFindCurrent ? "find-row is-current" : "find-row") : undefined}
+                    >
                       {processGroup}
                     </div>,
                   );
