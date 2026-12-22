@@ -188,6 +188,11 @@ export interface AgentSessionLike {
     streamingBehavior?: "steer" | "followUp";
     userInitiated?: boolean;
   }): Promise<boolean>;
+  /**
+   * The `.`/`c` continue: resume the agent without a visible user message,
+   * interrupting a running turn first (see the SDK's `AgentSession.resume`).
+   */
+  resume(options?: { onAdmitted?: () => void }): Promise<void>;
   abort(options?: { reason?: string }): Promise<void>;
   executeBash(command: string, onChunk?: (chunk: string) => void, options?: { excludeFromContext?: boolean }): Promise<{ output: string; exitCode?: number; cancelled?: boolean; truncated?: boolean; fullOutputPath?: string }>;
   abortBash(): void;

@@ -153,6 +153,14 @@ hooks/
 ### AgentSession lifecycle (`lib/rpc-manager.ts`)
 - One `AgentSessionWrapper` per session id, keyed in `globalThis.__ompSessions`
 - `globalThis` survives Next.js hot-reload; plain module-level Map does not
+- Continue shortcuts: a prompt or steer whose text matches the
+  `input.continueShortcuts` setting (`.` / `c` by default) calls
+  `AgentSession.resume()` instead of delivering the text, exactly like the TUI's
+  input controller (`isContinueShortcut` from the SDK, `answering` always false
+  — omp-web has no guided-goal interviews). A steer with images, or any
+  `streamingBehavior: "followUp"`, is never a resume. The browser's optimistic
+  user bubble for a resumed plain prompt is dropped by the `prompt_done` →
+  `loadSession()` reload, since resume creates no user message in the file.
 - Idle timeout: 10 minutes. Concurrent `startRpcSession()` calls share a single start Promise (`globalThis.__ompStartLocks`)
 - Extensions are bound with omp's own `initializeExtensions()` from
   `@oh-my-pi/pi-coding-agent/modes/runtime-init` — the same wiring `omp --mode rpc`

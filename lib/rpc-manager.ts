@@ -16,6 +16,7 @@ import { BUILTIN_SLASH_COMMAND_DEFS } from "@oh-my-pi/pi-coding-agent/slash-comm
 import { executeAcpBuiltinSlashCommand, type AcpBuiltinSlashCommandResult } from "@oh-my-pi/pi-coding-agent/slash-commands/acp-builtins";
 import { discoverCustomToolPaths } from "@oh-my-pi/pi-coding-agent/extensibility/custom-tools";
 import { initializeExtensions } from "@oh-my-pi/pi-coding-agent/modes/runtime-init";
+import { isContinueShortcut } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import { readPlanFile } from "@oh-my-pi/pi-coding-agent/plan-mode/plan-files";
 import {
   readRpcSubagentTranscript,
@@ -855,19 +856,31 @@ export class AgentSessionWrapper {
         if (this.inner.isBashRunning) {
           throw new Error("Cannot send a prompt while a shell command is running");
         }
+        const message = command.message as string;
+        const promptImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
+        const streamingBehavior = command.streamingBehavior as "steer" | "followUp" | undefined;
+        // TUI parity (omp's input controller): submitting a configured continue
+        // shortcut (`.` / `c` by default) resumes the agent instead of sending
+        // the text to the model. The steer gate matches the TUI exactly: a steer
+        // carrying images is a real submission, never a resume, and a follow-up
+        // is never a shortcut. The answering flag is always false: omp-web has
+        // no guided-goal interviews, so a shortcut is a shortcut here.
+        const resumeInstead = isContinueShortcut(this.inner.settings, message, false)
+          && (streamingBehavior === undefined || (streamingBehavior === "steer" && !promptImages?.length));
         // A turn the operator asked for means the next continuation is wanted,
         // and supersedes one already scheduled.
         this.goalMode.onUserPrompt();
         // Fire and forget — events come via subscribe
-        const promptImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-        const streamingBehavior = command.streamingBehavior as "steer" | "followUp" | undefined;
         this.promptRunning = true;
         notifyRunningChange();
-        this.inner.prompt(command.message as string, {
-          ...(promptImages?.length ? { images: promptImages } : {}),
-          ...(streamingBehavior ? { streamingBehavior } : {}),
-          userInitiated: true,
-        }).then(() => {
+        const run = resumeInstead
+          ? this.inner.resume()
+          : this.inner.prompt(message, {
+            ...(promptImages?.length ? { images: promptImages } : {}),
+            ...(streamingBehavior ? { streamingBehavior } : {}),
+            userInitiated: true,
+          });
+        run.then(() => {
           this.promptRunning = false;
           this.resetIdleTimer();
           if (!streamingBehavior) this.emit({ type: "prompt_done" });
@@ -1106,8 +1119,15 @@ export class AgentSessionWrapper {
       }
 
       case "steer": {
+        const steerMessage = command.message as string;
         const steerImages = command.images as Array<{ type: "image"; data: string; mimeType: string }> | undefined;
-        await this.inner.steer(command.message as string, steerImages?.length ? steerImages : undefined);
+        // TUI parity: a bare continue shortcut steered at a running turn
+        // resumes the run instead of delivering the "." as a steering message.
+        if (isContinueShortcut(this.inner.settings, steerMessage, false) && !steerImages?.length) {
+          await this.inner.resume();
+          return null;
+        }
+        await this.inner.steer(steerMessage, steerImages?.length ? steerImages : undefined);
         return null;
       }
 
