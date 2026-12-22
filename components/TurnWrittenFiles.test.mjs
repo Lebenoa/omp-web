@@ -30,7 +30,7 @@ test("renders change-count chips when the diff counts are known", () => {
   assert.match(html, />\+2</);
   assert.match(html, />−1</);
   assert.match(html, />\+5</);
-  assert.match(html, />new\.txt</);
+  assert.match(html, />file\.txt</);
   // No counts here — the chip must not render an empty +/− pair.
   assert.doesNotMatch(html, />\+0</);
 });
