@@ -31,12 +31,14 @@ interface Props {
   filePath: string;
   cwd?: string;
   sourceSessionId?: string | null;
-  onOpenFile?: (filePath: string) => void;
+  onOpenFile?: (filePath: string, patch?: string) => void;
   onMentionLines?: (relativePath: string, startLine: number, endLine: number) => void;
   /** Insert this file's relative path into the chat input (@ mention). */
   onAtMention?: (relativePath: string, isDir: boolean) => void;
   gitRefreshKey?: number;
   initialDisplayMode?: DisplayMode;
+  /** omp turn-diff snapshot to show instead of the git diff (from written-file chips). */
+  initialPatch?: string;
 }
 
 interface FileData {
@@ -243,7 +245,33 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/**
+ * Parse omp's edit-result snapshot format: one line per row,
+ * `+<line>|<text>` (added), `-<line>|<text>` (removed) or ` <line>|<text>`
+ * (context). The line numbers are the post-edit file positions.
+ */
+export function parseSnapshotDiff(patch: string): DiffLine[] {
+  const lines: DiffLine[] = [];
+  for (const line of patch.split("\n")) {
+    const match = /^[ \t]*([+-])?(\d+)\|(.*)$/.exec(line);
+    if (!match) continue;
+    const marker = match[1];
+    const lineNo = Number(match[2]);
+    const text = match[3];
+    if (marker === "+") {
+      lines.push({ type: "added", text, oldLineNo: null, newLineNo: lineNo });
+    } else if (marker === "-") {
+      lines.push({ type: "removed", text, oldLineNo: lineNo, newLineNo: null });
+    } else {
+      lines.push({ type: "unchanged", text, oldLineNo: lineNo, newLineNo: lineNo });
+    }
+  }
+  return lines;
+}
+
 function diffLines(patch: string): DiffLine[] {
+  // omp edit-result snapshots (` 12|text`) vs git unified diffs (`diff --git`).
+  if (/^[ \t]*[+-]?\d+\|/.test(patch)) return parseSnapshotDiff(patch);
   const files = parseUnifiedPatch(patch);
   if (!files) return [];
 
@@ -787,7 +815,7 @@ function DocumentViewer({ filePath, cwd, sourceSessionId }: Props) {
   );
 }
 
-export function FileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionLines, onAtMention, gitRefreshKey, initialDisplayMode }: Props) {
+export function FileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionLines, onAtMention, gitRefreshKey, initialDisplayMode, initialPatch }: Props) {
   if (isImagePath(filePath)) {
     return <ImageViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} />;
   }
@@ -797,10 +825,10 @@ export function FileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMenti
   if (isDocumentPreviewPath(filePath)) {
     return <DocumentViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} />;
   }
-  return <TextFileViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} onOpenFile={onOpenFile} onMentionLines={onMentionLines} onAtMention={onAtMention} gitRefreshKey={gitRefreshKey} initialDisplayMode={initialDisplayMode} />;
+  return <TextFileViewer filePath={filePath} cwd={cwd} sourceSessionId={sourceSessionId} onOpenFile={onOpenFile} onMentionLines={onMentionLines} onAtMention={onAtMention} gitRefreshKey={gitRefreshKey} initialDisplayMode={initialDisplayMode} initialPatch={initialPatch} />;
 }
 
-function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionLines, onAtMention, gitRefreshKey, initialDisplayMode }: Props) {
+function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionLines, onAtMention, gitRefreshKey, initialDisplayMode, initialPatch }: Props) {
   const { isDark } = useTheme();
   const { t } = useI18n();
   const [data, setData] = useState<FileData | null>(null);
@@ -883,7 +911,7 @@ function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionL
 
     es.addEventListener("change", () => {
       void fetchContent(filePath);
-      void fetchGitDiff(filePath);
+      if (!initialPatch) void fetchGitDiff(filePath);
     });
 
     es.addEventListener("error", () => {
@@ -898,11 +926,11 @@ function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionL
       es.close();
       esRef.current = null;
     };
-  }, [filePath, fetchContent, fetchGitDiff, sourceSessionId]);
+  }, [filePath, fetchContent, fetchGitDiff, sourceSessionId, initialPatch]);
 
   useEffect(() => {
-    void fetchGitDiff(filePath);
-  }, [fetchGitDiff, filePath, gitRefreshKey]);
+    if (!initialPatch) void fetchGitDiff(filePath);
+  }, [fetchGitDiff, filePath, gitRefreshKey, initialPatch]);
 
   useEffect(() => {
     // HTML gets the same rendered-first treatment as markdown: a generated page
@@ -915,10 +943,14 @@ function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionL
 
   const hasGitDiff = gitDiff?.supported === true && typeof gitDiff.patch === "string";
   const isDeletedDiff = hasGitDiff && gitDiff.status === "deleted";
+  // A turn-diff (from the written-files chips) takes precedence over the git
+  // diff: the git fetch is skipped entirely for such files.
+  const diffPatch = initialPatch ?? (hasGitDiff ? gitDiff.patch : undefined);
+  const hasDiff = Boolean(diffPatch);
 
   useEffect(() => {
-    if (!hasGitDiff && displayMode === "diff") setDisplayMode("source");
-  }, [displayMode, hasGitDiff]);
+    if (!hasDiff && displayMode === "diff") setDisplayMode("source");
+  }, [displayMode, hasDiff]);
 
   useEffect(() => {
     if (!isDeletedDiff || !esRef.current) return;
@@ -927,19 +959,21 @@ function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionL
     setWatching(false);
   }, [isDeletedDiff]);
 
-  // Opened from the Changes list (initialDisplayMode === "diff"): switch to the
-  // diff view once the git diff has resolved. We do this after the diff loads
-  // rather than at mount so files without a diff never flash an empty diff view.
+  // Opened from the Changes list or a written-file chip with a diff
+  // (initialDisplayMode === "diff"): switch to the diff view. For git diffs
+  // this happens once the diff has resolved rather than at mount so files
+  // without a diff never flash an empty diff view; turn diffs are ready
+  // synchronously.
   const autoDiffAppliedRef = useRef(false);
   useEffect(() => {
     autoDiffAppliedRef.current = false;
   }, [filePath]);
   useEffect(() => {
-    if (initialDisplayMode === "diff" && hasGitDiff && !autoDiffAppliedRef.current) {
+    if (initialDisplayMode === "diff" && hasDiff && !autoDiffAppliedRef.current) {
       autoDiffAppliedRef.current = true;
       setDisplayMode("diff");
     }
-  }, [initialDisplayMode, hasGitDiff]);
+  }, [initialDisplayMode, hasDiff]);
 
   const markdownPreview = useMemo(
     () => (data?.language === "markdown" ? normalizeDisplayMath(data.content) : ""),
@@ -1029,7 +1063,7 @@ function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionL
     : [
         "source",
         ...(hasPreview ? ["preview" as const] : []),
-        ...(hasGitDiff ? ["diff" as const] : []),
+        ...(hasDiff ? ["diff" as const] : []),
       ];
   const metadata = isDeletedDiff
     ? t("files.deleted")
@@ -1151,8 +1185,8 @@ function TextFileViewer({ filePath, cwd, sourceSessionId, onOpenFile, onMentionL
 
       {/* Content area */}
       <div ref={contentRef} className="file-viewer-content" style={{ flex: 1, overflow: "auto", background: "var(--bg)" }}>
-        {effectiveDisplayMode === "diff" && hasGitDiff ? (
-          <DiffView patch={gitDiff.patch!} />
+        {effectiveDisplayMode === "diff" && diffPatch ? (
+          <DiffView patch={diffPatch} />
         ) : isHtml && effectiveDisplayMode === "preview" ? (
           <iframe
             srcDoc={content}

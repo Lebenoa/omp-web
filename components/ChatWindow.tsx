@@ -53,7 +53,7 @@ interface Props {
   onSessionStatsChange?: (stats: SessionStatsInfo | null) => void;
   onSessionStatsPanelOpen?: () => void;
   onContextUsageChange?: (usage: { percent: number | null; contextWindow: number; tokens: number | null } | null) => void;
-  onOpenFile?: (filePath: string) => void;
+  onOpenFile?: (filePath: string, patch?: string) => void;
   onSubagentsChange?: (subagents: SubagentSnapshot[]) => void;
   /** Derived execution progress, pushed up for the right-hand progress panel. */
   onProgressChange?: (progress: ExecutionProgress | null) => void;

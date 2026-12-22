@@ -9,12 +9,16 @@ export interface WrittenFile {
   addedLines?: number;
   /** Lines removed by this turn's edits to the file, when the diff says so. */
   removedLines?: number;
+  /** omp's applied-change snapshot(s) for the file, accumulated across edits. */
+  diff?: string;
 }
 
 /**
- * Count added/removed lines in a unified diff. File header lines (`---`/`+++`)
- * are ignored; every other `-`/`+` line counts. Returns null when the text is
- * not a diff or carries no changes.
+ * Count added/removed lines in a diff. Two formats are supported: a unified
+ * diff (`---`/`+++` file headers, `-`/`+` change lines) and omp's edit-result
+ * snapshot (`+<line>|<text>`, `-<line>|<text>`, ` <line>|<text>`). File header
+ * lines are ignored; every other `-`/`+` line counts. Returns null when the
+ * text is not a diff or carries no changes.
  */
 export function countDiffLines(diff: string | null | undefined): { added: number; removed: number } | null {
   if (!diff) return null;
@@ -29,9 +33,11 @@ export function countDiffLines(diff: string | null | undefined): { added: number
   return { added, removed };
 }
 
-function readEditDiff(result: ToolResultMessage): { added: number; removed: number } | null {
+function readEditDiff(result: ToolResultMessage): { added: number; removed: number; raw: string } | null {
   const details = result.details as { diff?: string } | null | undefined;
-  return countDiffLines(details?.diff);
+  const counts = countDiffLines(details?.diff);
+  if (!counts) return counts;
+  return { ...counts, raw: details!.diff! };
 }
 
 function isFileWritingToolName(toolName: string): boolean {
@@ -78,18 +84,29 @@ export function extractTurnWrittenFiles(
     const filePath = resolveLocalFilePath(rawPath, cwd);
     if (!filePath) continue;
 
-    if (seen.has(filePath)) continue;
+    // omp's edit results carry the applied changes in details.diff; count
+    // its +/- lines for the change summary chip. Writes have no old content.
+    const editDiff = isEditToolName(block.toolName) ? readEditDiff(result) : null;
+
+    if (seen.has(filePath)) {
+      // Later edits to the same file: accumulate counts and the snapshot so
+      // the review shows everything this turn did to the file, not just the
+      // first edit.
+      const existing = writtenFiles.find((f) => f.filePath === filePath);
+      if (existing && editDiff) {
+        existing.addedLines = (existing.addedLines ?? 0) + editDiff.added;
+        existing.removedLines = (existing.removedLines ?? 0) + editDiff.removed;
+        existing.diff = existing.diff ? `${existing.diff}\n${editDiff.raw}` : editDiff.raw;
+      }
+      continue;
+    }
     seen.add(filePath);
 
     const entry: WrittenFile = { filePath };
-    // omp's edit results carry the applied unified diff in details.diff; count
-    // its +/- lines for the change summary chip. Writes have no old content.
-    if (isEditToolName(block.toolName)) {
-      const counts = readEditDiff(result);
-      if (counts) {
-        entry.addedLines = counts.added;
-        entry.removedLines = counts.removed;
-      }
+    if (editDiff) {
+      entry.addedLines = editDiff.added;
+      entry.removedLines = editDiff.removed;
+      entry.diff = editDiff.raw;
     }
 
     writtenFiles.push(entry);

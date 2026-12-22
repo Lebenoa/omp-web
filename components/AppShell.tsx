@@ -758,10 +758,11 @@ export function AppShell() {
   const handleOpenFile = useCallback((
     filePath: string,
     fileName: string,
-    options?: { sourceSessionId?: string | null; modeHint?: "diff" },
+    options?: { sourceSessionId?: string | null; modeHint?: "diff"; patch?: string },
   ) => {
     const sourceSessionId = options?.sourceSessionId;
     const modeHint = options?.modeHint;
+    const patch = options?.patch;
     const tabId = `file:${filePath}`;
     setFileTabs((prev) => {
       const existing = prev.find((t) => t.id === tabId);
@@ -772,16 +773,19 @@ export function AppShell() {
           filePath,
           sourceSessionId,
           initialDisplayMode: modeHint,
+          initialPatch: patch,
         }];
       }
       const sourceUnchanged = !sourceSessionId || existing.sourceSessionId === sourceSessionId;
       const modeUnchanged = !modeHint || existing.initialDisplayMode === modeHint;
-      if (sourceUnchanged && modeUnchanged) return prev;
+      const patchUnchanged = !patch || existing.initialPatch === patch;
+      if (sourceUnchanged && modeUnchanged && patchUnchanged) return prev;
       return prev.map((t) => {
         if (t.id !== tabId) return t;
         const next: Tab = { ...t };
         if (sourceSessionId) next.sourceSessionId = sourceSessionId;
         if (modeHint) next.initialDisplayMode = modeHint;
+        if (patch) next.initialPatch = patch;
         return next;
       });
     });
@@ -791,8 +795,11 @@ export function AppShell() {
     if (isMobile) setSidebarOpen(false);
   }, [isMobile]);
 
-  const handleOpenLinkedFile = useCallback((filePath: string) => {
-    handleOpenFile(filePath, getFileName(filePath), { sourceSessionId: selectedSession?.id ?? null });
+  const handleOpenFileDiff = useCallback((filePath: string, patch?: string) => {
+    handleOpenFile(filePath, getFileName(filePath), {
+      sourceSessionId: selectedSession?.id ?? null,
+      ...(patch ? { modeHint: "diff" as const, patch } : {}),
+    });
   }, [handleOpenFile, selectedSession?.id]);
 
   const handleCloseFileTab = useCallback((tabId: string) => {
@@ -1653,7 +1660,7 @@ export function AppShell() {
               onSubagentsChange={setSubagents}
               onProgressChange={setExecutionProgress}
               highlightEntryId={highlightEntryId}
-              onOpenFile={handleOpenLinkedFile}
+              onOpenFile={handleOpenFileDiff}
               soundEnabled={soundEnabled}
               onSoundToggle={onSoundToggle}
               playDoneSound={playDoneSound}
@@ -1775,15 +1782,12 @@ export function AppShell() {
               initialDisplayMode={activeFileTab.initialDisplayMode}
               onMentionLines={rightPanelOpen ? handleFileLineMention : undefined}
               onAtMention={handleAtMention}
-              onOpenFile={(filePath) => handleOpenFile(
-                filePath,
-                getFileName(filePath),
-                { sourceSessionId: activeFileTab.sourceSessionId },
-              )}
+              onOpenFile={handleOpenFileDiff}
+              initialPatch={activeFileTab.initialPatch}
             />
           ) : (
             <div style={{ height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-dim)", fontSize: 12 }}>
-               {translate("files.noneOpen")}
+              {translate("files.noneOpen")}
             </div>
           )}
         </div>

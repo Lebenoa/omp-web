@@ -230,6 +230,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.expandProcess": "展开处理详情",
     "chat.filesWritten": "改动的文件",
     "chat.openWrittenFile": "打开 {name}",
+    "chat.reviewChanges": "查看 {name} 的改动",
     "chat.loadEarlier": "向上滚动以加载更早的消息（隐藏 {count} 条）",
     "chat.extensionRequest": "扩展请求",
     "chat.cancel": "取消",

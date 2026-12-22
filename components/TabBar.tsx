@@ -10,6 +10,8 @@ export interface Tab {
   filePath: string;
   sourceSessionId?: string | null;
   initialDisplayMode?: "source" | "preview" | "diff";
+  /** omp turn-diff snapshot for this file, shown when the tab opens in diff mode. */
+  initialPatch?: string;
 }
 
 interface Props {
