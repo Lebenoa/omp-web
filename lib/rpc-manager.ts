@@ -178,6 +178,9 @@ function listTools(session: AgentSessionLike): ToolInfo[] {
 }
 
 type AvailableCommandsSession = Parameters<typeof buildAvailableSlashCommands>[0];
+// omp 19.8.7 gates builtins behind host features (plan/loop/goal). The browser
+// runs all three through the shared session handlers, mirroring rpc-mode.ts.
+type HostFeatures = NonNullable<Parameters<typeof buildAvailableSlashCommands>[1]>;
 
 function appendSlashCommand(
   commands: SlashCommandInfo[],
@@ -219,7 +222,8 @@ export async function getAvailableSlashCommands(session: AgentSessionLike): Prom
   const commands: SlashCommandInfo[] = [];
   const seenNames = new Set<string>();
 
-  const discovered = await buildAvailableSlashCommands(session as unknown as AvailableCommandsSession);
+  const hostFeatures: HostFeatures = { plan: true, loop: true, goal: true };
+  const discovered = await buildAvailableSlashCommands(session as unknown as AvailableCommandsSession, hostFeatures);
   for (const command of discovered) {
     appendSlashCommand(commands, seenNames, command);
   }
