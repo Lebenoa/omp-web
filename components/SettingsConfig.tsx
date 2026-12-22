@@ -9,6 +9,7 @@ import { SearchableSelect } from "./SearchableSelect";
 import { refreshOmpTheme, useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
 import { refreshDisplaySettings } from "@/hooks/useDisplaySettings";
+import { setCollapsedByDefault, useThinkingCollapseDefault } from "@/hooks/useThinkingCollapse";
 import { sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client";
 import type {
   McpConfigResponse,
@@ -206,6 +207,7 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
   const [reloading, setReloading] = useState(false);
   const { theme, preference, toggleTheme, setPreference } = useTheme();
   const { locale, setLocale, supportedLocales } = useI18n();
+  const collapsedByDefault = useThinkingCollapseDefault();
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -320,6 +322,15 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
                   options={supportedLocales.map((plugin) => ({ value: plugin.id, label: plugin.label }))}
                   onChange={(value) => setLocale(value as Parameters<typeof setLocale>[0])}
                 />
+              </div>
+            </div>
+            <div className={styles.settingRow}>
+              <div>
+                <div className={styles.settingLabel}>Collapse thinking blocks</div>
+                <div className={styles.settingDescription}>New thinking blocks start collapsed. A block you toggle by hand keeps your choice.</div>
+              </div>
+              <div className={styles.settingControl}>
+                <button type="button" className={styles.switch} data-on={collapsedByDefault} aria-pressed={collapsedByDefault} aria-label="Collapse thinking blocks" onClick={() => setCollapsedByDefault(!collapsedByDefault)} />
               </div>
             </div>
           </div>

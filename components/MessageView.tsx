@@ -10,6 +10,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, isHiddenAssistantBlock } from "@/lib/message-display";
 import { useDisplaySettings } from "@/hooks/useDisplaySettings";
+import { useThinkingCollapseDefault } from "@/hooks/useThinkingCollapse";
 import { parseUnifiedPatch, type SplitDiffCell } from "@/lib/patch";
 import { normalizeCustomPanelLines, parseAnsiLine, stripAnsi } from "@/lib/ansi";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
@@ -795,10 +796,19 @@ function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
   blockIndex: number;
 }) {
   const { t } = useI18n();
+  const collapsedByDefault = useThinkingCollapseDefault();
   const [collapsed, setCollapsed] = useState(false);
+  // Once the user toggles this block by hand, the global default must not
+  // fight their choice on later setting changes.
+  const userToggledRef = useRef(false);
   const [content, setContent] = useState<string | null>(null);
   const [loading, setLoading] = useState(block.deferred === true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (userToggledRef.current) return;
+    setCollapsed(collapsedByDefault);
+  }, [collapsedByDefault]);
 
   useEffect(() => {
     if (!block.deferred) {
@@ -843,7 +853,10 @@ function ThinkingBlock({ block, duration, sessionId, entryId, blockIndex }: {
       <button
         type="button"
         className="markdown-thinking-toggle"
-        onClick={() => setCollapsed((v) => !v)}
+        onClick={() => {
+          userToggledRef.current = true;
+          setCollapsed((v) => !v);
+        }}
         aria-expanded={!collapsed}
       >
         <svg className="markdown-thinking-chevron" width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
