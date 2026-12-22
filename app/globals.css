@@ -2644,3 +2644,10 @@ span.linenumber {
 .transcript-find-bar:focus-within .transcript-find-icon {
   color: var(--accent);
 }
+.model-trajectory-row:hover {
+  background: var(--bg-hover);
+}
+.model-trajectory-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}

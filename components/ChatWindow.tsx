@@ -22,7 +22,9 @@ import { extractTurnWrittenFiles, type WrittenFile } from "@/lib/turn-written-fi
 import { MessageView } from "./MessageView";
 import { MarkdownBody } from "./MarkdownBody";
 import { TranscriptFindBar } from "./TranscriptFindBar";
+import { ModelTrajectoryPanel } from "./ModelTrajectoryPanel";
 import { findInTranscript } from "@/lib/transcript-find";
+import { deriveModelTrajectory } from "@/lib/model-trajectory";
 import { ChatInput, buildEditingLabel, getUserMessageText, type AttachedImage, type ChatInputHandle } from "./ChatInput";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { OmpWordmark } from "./OmpWordmark";
@@ -289,6 +291,10 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState("");
   const [findIdx, setFindIdx] = useState(0);
+  // Model trajectory inspection: button + dropdown panel next to the find
+  // toggle; jumping to a segment reuses the same anchor path as find jumps.
+  const [trajectoryOpen, setTrajectoryOpen] = useState(false);
+  const [trajectoryJumpEntryId, setTrajectoryJumpEntryId] = useState<string | null>(null);
 
   // IntersectionObserver on the sentinel div at the top of the message list.
   // When it becomes visible, load the next page of older messages.
@@ -320,7 +326,8 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
   );
   const findHitSet = useMemo(() => new Set(findHits.map((h) => h.entryId)), [findHits]);
   const findCurrent = findHits.length > 0 ? findHits[Math.min(findIdx, findHits.length - 1)] : null;
-  const jumpEntryId = findCurrent ? findCurrent.entryId : highlightEntryId;
+  const jumpEntryId = findCurrent ? findCurrent.entryId : trajectoryJumpEntryId ?? highlightEntryId;
+  const trajectory = useMemo(() => deriveModelTrajectory(messages), [messages]);
 
   const openFind = useCallback(() => setFindOpen(true), []);
   const closeFind = useCallback(() => {
@@ -359,7 +366,10 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
       ?? container.querySelector<HTMLElement>(`[data-group-entry-ids~="${jumpEntryId}"]`);
     if (!anchor) return;
     container.scrollTop = Math.max(0, anchor.offsetTop - container.clientHeight / 2);
-  }, [jumpEntryId, visibleCount, scrollContainerRef]);
+    // Trajectory jumps are one-shot so clicking the same segment again repeats
+    // the scroll; find jumps stay sticky for Enter-cycling.
+    if (trajectoryJumpEntryId !== null && jumpEntryId === trajectoryJumpEntryId) setTrajectoryJumpEntryId(null);
+  }, [jumpEntryId, visibleCount, scrollContainerRef, trajectoryJumpEntryId]);
 
   // After visibleCount increases (more messages prepended), restore the
   // scroll position so the viewport doesn't jump.
@@ -667,6 +677,23 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
         </div>
         <button
           type="button"
+          className={trajectoryOpen ? "file-viewer-icon-button find-toggle is-active" : "file-viewer-icon-button find-toggle"}
+          aria-label="Model trajectory"
+          aria-pressed={trajectoryOpen}
+          title="Model trajectory"
+          onClick={() => setTrajectoryOpen(!trajectoryOpen)}
+          style={{ position: "absolute", top: 10, right: 44, zIndex: 40, display: trajectory.segments.length > 0 ? undefined : "none" }}
+        >
+          <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+            <path d="M2 11.5 L6 4 L9 8.5 L12 2.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+            <circle cx="2" cy="11.5" r="1.1" fill="currentColor" />
+            <circle cx="6" cy="4" r="1.1" fill="currentColor" />
+            <circle cx="9" cy="8.5" r="1.1" fill="currentColor" />
+            <circle cx="12" cy="2.5" r="1.1" fill="currentColor" />
+          </svg>
+        </button>
+        <button
+          type="button"
           className={findOpen ? "file-viewer-icon-button find-toggle is-active" : "file-viewer-icon-button find-toggle"}
           aria-label="Find in transcript"
           aria-pressed={findOpen}
@@ -679,6 +706,17 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
             <path d="M9.3 9.3 L12.4 12.4" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
           </svg>
         </button>
+        {trajectoryOpen && (
+          <ModelTrajectoryPanel
+            trajectory={trajectory}
+            modelNames={modelNames}
+            onJumpToSeg={(idx) => {
+              setTrajectoryJumpEntryId(entryIds[idx] ?? null);
+              setTrajectoryOpen(false);
+            }}
+            onClose={() => setTrajectoryOpen(false)}
+          />
+        )}
         <div ref={scrollContainerRef} className="chat-session-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto pt-4 [scrollbar-width:none]">
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div style={{ width: "100%", minWidth: 0, maxWidth: 820, margin: "0 auto" }}>
