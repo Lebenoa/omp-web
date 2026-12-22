@@ -40,13 +40,13 @@ interface SettingsConfigProps {
   onReloaded?: (runtimeId: string | null) => void;
 }
 
-const CORE_SECTIONS: Array<{ id: SettingsSection; label: string; icon: string; requiresCwd?: boolean }> = [
-  { id: "models", label: "Models", icon: "model" },
-  { id: "themes", label: "Themes", icon: "theme" },
-  { id: "skills", label: "Skills", icon: "skill", requiresCwd: true },
-  { id: "plugins", label: "Plugins", icon: "plugin", requiresCwd: true },
-  { id: "mcp", label: "MCP", icon: "mcp" },
-  { id: "access", label: "Access", icon: "access" },
+const CORE_SECTIONS: Array<{ id: SettingsSection; label: string; labelKey: string; icon: string; requiresCwd?: boolean }> = [
+  { id: "models", label: "Models", labelKey: "common.models", icon: "model" },
+  { id: "themes", label: "Themes", labelKey: "settings.sectionThemes", icon: "theme" },
+  { id: "skills", label: "Skills", labelKey: "common.skills", icon: "skill", requiresCwd: true },
+  { id: "plugins", label: "Plugins", labelKey: "common.plugins", icon: "plugin", requiresCwd: true },
+  { id: "mcp", label: "MCP", labelKey: "settings.sectionMcp", icon: "mcp" },
+  { id: "access", label: "Access", labelKey: "settings.sectionAccess", icon: "access" },
 ];
 
 const ICON_PATHS: Record<string, React.ReactNode> = {
@@ -170,9 +170,9 @@ function SettingControl({ field, busy, onSave }: { field: SettingsField; busy: b
   return <TextSetting field={field} busy={busy} onSave={onSave} />;
 }
 
-function SettingRow({ field, busy, error, onSave }: { field: SettingsField; busy: boolean; error?: string; onSave: (value: SettingsValue) => void }) {
+function SettingRow({ field, busy, error, onSave, id, flash }: { field: SettingsField; busy: boolean; error?: string; onSave: (value: SettingsValue) => void; id?: string; flash?: boolean }) {
   return (
-    <div className={styles.settingRow}>
+    <div id={id} className={id ? `${styles.settingRow} ${flash ? styles.targetFlash : ""}`.trim() : styles.settingRow}>
       <div><div className={styles.settingLabel}>{field.label}</div><div className={styles.settingDescription}>{field.description}</div>{error && <div className={styles.error}>{error}</div>}</div>
       <div className={styles.settingControl}><SettingControl field={field} busy={busy} onSave={onSave} /></div>
     </div>
@@ -206,7 +206,7 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
   const [needsReload, setNeedsReload] = useState(false);
   const [reloading, setReloading] = useState(false);
   const { theme, preference, toggleTheme, setPreference } = useTheme();
-  const { locale, setLocale, supportedLocales } = useI18n();
+  const { locale, setLocale, supportedLocales, t } = useI18n();
   const collapsedByDefault = useThinkingCollapseDefault();
 
   const loadSettings = useCallback(async () => {
@@ -257,10 +257,95 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
   const activeTab = section.startsWith("settings:") ? section.slice("settings:".length) : null;
   const filteredFields = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    if (normalized) return visibleFields.filter((field) => `${field.label} ${field.description} ${field.path} ${field.group ?? ""}`.toLowerCase().includes(normalized));
+    if (normalized) return [];
     if (!activeTab) return [];
     return visibleFields.filter((field) => field.tab === activeTab && !(activeTab === "appearance" && field.group === "Theme"));
   }, [activeTab, query, visibleFields]);
+
+  // Localized settings index: navigation, OMP tabs, canonical fields and the
+  // web-specific controls (theme mode, language, thinking collapse, mappings).
+  // Searching matches the label as rendered in the current locale, plus the
+  // description and the owning section label; jumping opens the section and
+  // scrolls to the exact control.
+  interface SettingsSearchEntry {
+    key: string;
+    label: string;
+    description: string;
+    section: string;
+    anchorId?: string;
+    requiresCwd?: boolean;
+  }
+  const tabLabel = useCallback((section: string) => {
+    if (section.startsWith("settings:")) {
+      const id = section.slice("settings:".length);
+      return settings?.tabs.find((tab) => tab.id === id)?.label ?? id;
+    }
+    return CORE_SECTIONS.find((item) => item.id === section)?.label ?? section;
+  }, [settings?.tabs]);
+  const settingsIndex = useMemo<SettingsSearchEntry[]>(() => {
+    const entries: SettingsSearchEntry[] = [];
+    for (const item of CORE_SECTIONS) {
+      entries.push({ key: `nav:${item.id}`, label: t(item.labelKey), description: "", section: item.id, requiresCwd: item.requiresCwd });
+    }
+    if (settings) {
+      for (const tab of settings.tabs) {
+        entries.push({ key: `tab:${tab.id}`, label: tab.label, description: "", section: `settings:${tab.id}` });
+      }
+      for (const field of visibleFields) {
+        const inThemePage = field.tab === "appearance" && field.group === "Theme";
+        if (!field.tab && !inThemePage) continue;
+        entries.push({
+          key: `field:${field.path}`,
+          label: field.label,
+          description: field.description ?? "",
+          section: inThemePage ? "themes" : `settings:${field.tab}`,
+          anchorId: `setting-${field.path}`,
+        });
+      }
+    }
+    entries.push(
+      { key: "web:themeMode", label: t("settings.themeMode"), description: t("settings.themeModeDesc"), section: "themes", anchorId: "setting-web-themeMode" },
+      { key: "web:language", label: t("common.language"), description: t("settings.languageDesc"), section: "themes", anchorId: "setting-web-language" },
+      { key: "web:collapseThinking", label: t("settings.collapseThinking"), description: t("settings.collapseThinkingDesc"), section: "themes", anchorId: "setting-web-collapseThinking" },
+      { key: "web:themeDark", label: t("settings.themeMapping", { mode: "dark" }), description: "", section: "themes", anchorId: "setting-theme-dark" },
+      { key: "web:themeLight", label: t("settings.themeMapping", { mode: "light" }), description: "", section: "themes", anchorId: "setting-theme-light" },
+    );
+    return entries;
+  }, [settings, visibleFields, t]);
+  const searchResults = useMemo(() => {
+    const normalized = query.trim().toLowerCase();
+    if (!normalized) return [];
+    return settingsIndex.filter((entry) => {
+      const haystack = `${entry.label} ${entry.description} ${tabLabel(entry.section)}`.toLowerCase();
+      return haystack.includes(normalized);
+    });
+  }, [query, settingsIndex, tabLabel]);
+
+  const [pendingAnchor, setPendingAnchor] = useState<string | null>(null);
+  const [flashing, setFlashing] = useState<string | null>(null);
+  const jumpToSetting = useCallback((entry: SettingsSearchEntry) => {
+    setQuery("");
+    setSection(entry.section as SettingsSection);
+    setPendingAnchor(entry.anchorId ?? null);
+  }, []);
+  // Scroll and flash the target control after its section rendered; runs post-
+  // commit, so the anchor exists by the time this fires. The flash clear lives
+  // in a separate effect: clearing pendingAnchor here would re-run this effect
+  // and its cleanup would cancel the timer.
+  useEffect(() => {
+    if (!pendingAnchor) return;
+    const el = document.getElementById(pendingAnchor);
+    if (!el) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+    setFlashing(pendingAnchor);
+    setPendingAnchor(null);
+  }, [pendingAnchor]);
+  useEffect(() => {
+    if (!flashing) return;
+    const timer = window.setTimeout(() => setFlashing(null), 1400);
+    return () => window.clearTimeout(timer);
+  }, [flashing]);
+  const settingRowClass = useCallback((anchorId: string) => `${styles.settingRow} ${flashing === anchorId ? styles.targetFlash : ""}`.trim(), [flashing]);
 
   const close = useCallback(() => { onModelsChanged?.(); onClose(); }, [onClose, onModelsChanged]);
   const reloadActiveSession = useCallback(async () => {
@@ -278,14 +363,14 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
     }
   }, [onReloaded, onRuntimeIdentity, runtimeId, sessionId]);
   const selectedTab = settings?.tabs.find((tab) => tab.id === activeTab);
-  const pageTitle = query.trim() ? `Search · ${filteredFields.length}` : selectedTab?.label ?? "Settings";
+  const pageTitle = query.trim() ? `Search · ${searchResults.length}` : selectedTab?.label ?? "Settings";
 
   const renderFields = (fields: SettingsField[], groups: string[]) => {
     const orderedGroups = [...groups, ...fields.map((field) => field.group ?? "General").filter((group) => !groups.includes(group))];
     return [...new Set(orderedGroups)].map((group) => {
       const groupFields = fields.filter((field) => (field.group ?? "General") === group);
       if (!groupFields.length) return null;
-      return <section className={styles.group} key={group}><h3 className={styles.groupTitle}>{group}</h3>{groupFields.map((field) => <SettingRow key={field.path} field={field} busy={saving.has(field.path)} error={saveErrors[field.path]} onSave={(value) => void saveSetting(field, value)} />)}</section>;
+      return <section className={styles.group} key={group}><h3 className={styles.groupTitle}>{group}</h3>{groupFields.map((field) => <SettingRow key={field.path} id={`setting-${field.path}`} flash={flashing === `setting-${field.path}`} field={field} busy={saving.has(field.path)} error={saveErrors[field.path]} onSave={(value) => void saveSetting(field, value)} />)}</section>;
     });
   };
 
@@ -293,14 +378,14 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
     if (!settings) return <div className={styles.empty}>{loading ? "Loading themes…" : loadError ?? "Themes unavailable"}</div>;
     return (
       <div className={styles.scrollContent}>
-        <header className={styles.contentHeader}><h2 className={styles.contentTitle}>Themes</h2><p className={styles.contentDescription}>The web interface uses the same dark and light theme mappings as omp. Changes are persisted to <code>~/.omp/agent/config.yml</code> and applied here immediately.</p></header>
+        <header className={styles.contentHeader}><h2 className={styles.contentTitle}>{t("settings.sectionThemes")}</h2><p className={styles.contentDescription}>The web interface uses the same dark and light theme mappings as omp. Changes are persisted to <code>~/.omp/agent/config.yml</code> and applied here immediately.</p></header>
         <div className={styles.settingsBody}>
           <div className={styles.group}>
-            <h3 className={styles.groupTitle}>Interface</h3>
-            <div className={styles.settingRow}>
+            <h3 className={styles.groupTitle}>{t("settings.sectionInterface")}</h3>
+            <div id="setting-web-themeMode" className={settingRowClass("setting-web-themeMode")}>
               <div>
-                <div className={styles.settingLabel}>Theme mode</div>
-                <div className={styles.settingDescription}>Menus, panels and chat theme for the web interface. The mapping the theme uses is configured below.</div>
+                <div className={styles.settingLabel}>{t("settings.themeMode")}</div>
+                <div className={styles.settingDescription}>{t("settings.themeModeDesc")}</div>
               </div>
               <div className={styles.settingControl}><div className={styles.multiSelect} style={{ flexWrap: "nowrap" }}>
                 {(["light", "dark", "auto"] as const).map((mode) => (
@@ -310,34 +395,35 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
                 ))}
               </div></div>
             </div>
-            <div className={styles.settingRow}>
+<div id="setting-web-language" className={settingRowClass("setting-web-language")}>
               <div>
-                <div className={styles.settingLabel}>Language</div>
-                <div className={styles.settingDescription}>Language of the web interface.</div>
+                <div className={styles.settingLabel}>{t("common.language")}</div>
+                <div className={styles.settingDescription}>{t("settings.languageDesc")}</div>
               </div>
               <div className={styles.settingControl}>
                 <SearchableSelect
                   value={locale}
-                  ariaLabel="Language"
+                  ariaLabel={t("common.language")}
                   options={supportedLocales.map((plugin) => ({ value: plugin.id, label: plugin.label }))}
                   onChange={(value) => setLocale(value as Parameters<typeof setLocale>[0])}
                 />
               </div>
             </div>
-            <div className={styles.settingRow}>
+            <div id="setting-web-collapseThinking" className={settingRowClass("setting-web-collapseThinking")}>
               <div>
-                <div className={styles.settingLabel}>Collapse thinking blocks</div>
-                <div className={styles.settingDescription}>New thinking blocks start collapsed. A block you toggle by hand keeps your choice.</div>
+                <div className={styles.settingLabel}>{t("settings.collapseThinking")}</div>
+                <div className={styles.settingDescription}>{t("settings.collapseThinkingDesc")}</div>
               </div>
               <div className={styles.settingControl}>
-                <button type="button" className={styles.switch} data-on={collapsedByDefault} aria-pressed={collapsedByDefault} aria-label="Collapse thinking blocks" onClick={() => setCollapsedByDefault(!collapsedByDefault)} />
+                <button type="button" className={styles.switch} data-on={collapsedByDefault} aria-pressed={collapsedByDefault} aria-label={t("settings.collapseThinking")} onClick={() => setCollapsedByDefault(!collapsedByDefault)} />
               </div>
             </div>
           </div>
           <div className={styles.themeGrid}>{(["dark", "light"] as const).map((mode) => {
             const field = settings.fields.find((item) => item.path === `theme.${mode}`)!;
             const palette = settings.theme.palettes[mode];
-            return <div className={styles.themeCard} key={mode}><ThemePreview palette={palette} /><div className={styles.themeCardBody}><div className={styles.themeCardHeader}><span className={styles.themeSlot}>{mode} mapping</span>{theme === mode && <span className={styles.themeActive}>Active on web</span>}</div><SearchableSelect value={String(field.value)} disabled={saving.has(field.path)} ariaLabel={`${mode} theme`} options={(field.options ?? []).map((option) => ({ value: option.value, label: option.label, description: option.description }))} onChange={(value) => void saveSetting(field, value)} />{theme !== mode && <button type="button" className={styles.closeButton} style={{ marginTop: 8 }} onClick={() => toggleTheme()}>Preview {mode}</button>}</div></div>;
+            const anchorId = `setting-theme-${mode}`;
+            return <div id={anchorId} className={`${styles.themeCard} ${flashing === anchorId ? styles.targetFlash : ""}`.trim()} key={mode}><ThemePreview palette={palette} /><div className={styles.themeCardBody}><div className={styles.themeCardHeader}><span className={styles.themeSlot}>{t("settings.themeMapping", { mode })}</span>{theme === mode && <span className={styles.themeActive}>Active on web</span>}</div><SearchableSelect value={String(field.value)} disabled={saving.has(field.path)} ariaLabel={`${mode} theme`} options={(field.options ?? []).map((option) => ({ value: option.value, label: option.label, description: option.description }))} onChange={(value) => void saveSetting(field, value)} />{theme !== mode && <button type="button" className={styles.closeButton} style={{ marginTop: 8 }} onClick={() => toggleTheme()}>Preview {mode}</button>}</div></div>;
           })}</div>
           {renderFields(settings.fields.filter((field) => field.tab === "appearance" && field.group === "Theme" && !field.path.startsWith("theme.")), ["Theme"])}
         </div>
@@ -354,7 +440,7 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
           <h2 className={styles.contentTitle}>{pageTitle}</h2>
           <p className={styles.contentDescription}>
             {query.trim()
-              ? "Matching canonical /settings entries across every category."
+              ? t("settings.results")
               : "Canonical omp /settings values. Changes are saved immediately to the shared agent configuration."}
           </p>
           {needsReload && sessionId && (
@@ -367,9 +453,24 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
           )}
         </header>
         <div className={styles.settingsBody}>
-          {filteredFields.length
-            ? renderFields(filteredFields, selectedTab?.groups ?? [])
-            : <div className={styles.empty}>No settings match this search.</div>}
+          {query.trim()
+            ? (searchResults.length
+              ? <div className={styles.searchResults}>{searchResults.map((entry) => (
+                <button key={entry.key} type="button" className={styles.resultRow} disabled={entry.requiresCwd && !cwd} onClick={() => jumpToSetting(entry)}>
+                  <div className={styles.resultText}>
+                    <div className={styles.settingLabel}>{entry.label}</div>
+                    {entry.description ? <div className={styles.settingDescription}>{entry.description}</div> : null}
+                  </div>
+                  <div className={styles.resultMeta}>
+                    <span className={styles.resultSection}>{tabLabel(entry.section)}</span>
+                    <span className={styles.resultJump}>{t("settings.jump")} →</span>
+                  </div>
+                </button>
+              ))}</div>
+              : <div className={styles.empty}>{t("settings.noResults")}</div>)
+            : (filteredFields.length
+              ? renderFields(filteredFields, selectedTab?.groups ?? [])
+              : <div className={styles.empty}>No settings in this section.</div>)}
         </div>
       </div>
     );
@@ -380,10 +481,10 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
       <div className={styles.window} role="dialog" aria-modal="true" aria-label="Settings">
         <aside className={styles.sidebar}>
           <div className={styles.brand}><div className={styles.eyebrow}>omp /settings</div><h1 className={styles.title}>Settings</h1><code className={styles.context} title={cwd ?? "Global configuration"}>{cwd ?? "Global configuration"}</code></div>
-          <div className={styles.searchWrap}><svg className={styles.searchIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input className={styles.search} value={query} placeholder="Search /settings" onChange={(event) => setQuery(event.target.value)} /></div>
+          <div className={styles.searchWrap}><svg className={styles.searchIcon} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input className={styles.search} value={query} placeholder={t("settings.searchPlaceholder")} aria-label={t("settings.searchPlaceholder")} onChange={(event) => setQuery(event.target.value)} /></div>
           <nav className={styles.nav}>
             <div className={styles.navLabel}>Configuration</div>
-            {CORE_SECTIONS.map((item) => <button key={item.id} type="button" className={styles.navButton} data-active={!query && section === item.id} disabled={item.requiresCwd && !cwd} title={item.requiresCwd && !cwd ? `${item.label} requires a project` : item.label} onClick={() => { setQuery(""); setSection(item.id); }}><SettingsIcon kind={item.icon}/><span>{item.label}</span></button>)}
+            {CORE_SECTIONS.map((item) => <button key={item.id} type="button" className={styles.navButton} data-active={!query && section === item.id} disabled={item.requiresCwd && !cwd} title={item.requiresCwd && !cwd ? `${item.label} requires a project` : item.label} onClick={() => { setQuery(""); setSection(item.id); }}><SettingsIcon kind={item.icon}/><span>{t(item.labelKey)}</span></button>)}
             <div className={styles.navLabel}>OMP settings</div>
             {settings?.tabs.map((tab) => <button key={tab.id} type="button" className={styles.navButton} data-active={!query && activeTab === tab.id} onClick={() => { setQuery(""); setSection(`settings:${tab.id}`); }}><SettingsIcon kind={tab.id}/><span>{tab.label}</span></button>)}
           </nav>

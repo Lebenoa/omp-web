@@ -413,3 +413,70 @@
   .mcpListRow .textInput:first-child { max-width: none; flex: 1 1 100%; }
   .mcpListRow .textInput:nth-child(2) { flex: 1; }
 }
+
+/* Settings search: clickable result rows that jump to the owning section. */
+.searchResults {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.resultRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  text-align: left;
+  font: inherit;
+}
+.resultRow:hover {
+  background: var(--bg-hover);
+}
+.resultRow:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -1px;
+}
+.resultRow:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.resultText {
+  min-width: 0;
+}
+.resultText .settingDescription {
+  margin-top: 2px;
+}
+.resultMeta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.resultSection {
+  font-size: 11px;
+  color: var(--text-muted);
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.resultJump {
+  font-size: 11px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+@keyframes target-flash {
+  0% { background: transparent; }
+  25% { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  100% { background: transparent; }
+}
+.targetFlash {
+  animation: target-flash 1.15s ease-out 1;
+  border-radius: 8px;
+}
