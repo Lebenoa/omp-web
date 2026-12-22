@@ -70,9 +70,6 @@ async function render(overrides = {}) {
 function labels() {
   return [...window.document.querySelectorAll(".command-center-item-label")].map((e) => e.textContent);
 }
-function input() {
-  return window.document.querySelector(".command-center-input");
-}
 async function press(key) {
   await act(async () => {
     window.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
