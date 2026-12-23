@@ -35,6 +35,7 @@ import {
   showBrowserNotification,
 } from "@/lib/browser-notifications";
 import { getInitialNavigation } from "@/lib/initial-navigation";
+import { fireAutoResumeSweepOnce } from "@/lib/auto-resume";
 import { clearLastOpen, getLastOpenSession, setLastOpenSession, getSessionContinuation, clearSessionContinuation, rememberSessionContinuation, restoreSessionContinuation } from "@/lib/workspace-memory";
 import {
   getDefaultRightPanelWidth,
@@ -116,16 +117,11 @@ export function AppShell() {
     }
   }, []);
   // dsh-style auto-resume: on page load, ask the server to resume sessions a
-  // restart cut mid-run. One POST per page load; the sweep is windowed and
-  // idempotent, and errors are silent (the sidebar's running-state poll shows
-  // whatever came back).
-  const autoResumeFiredRef = useRef(false);
+  // restart cut mid-run. One POST per page (shared one-shot); the sweep is
+  // windowed and idempotent, and errors are silent. An open tab across a
+  // restart fires the same sweep through the sidebar's running-state poll.
   useEffect(() => {
-    if (autoResumeFiredRef.current) return;
-    autoResumeFiredRef.current = true;
-    void fetch("/api/agent/resume-interrupted", { method: "POST" }).catch(() => {
-      // Server still coming up: the next page load retries.
-    });
+    fireAutoResumeSweepOnce();
   }, []);
   const toggleProgressPanel = useCallback(() => {
     setProgressPanelOpen((open) => {

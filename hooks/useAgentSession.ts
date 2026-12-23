@@ -13,6 +13,7 @@ import type {
   SubagentSnapshot,
 } from "@/lib/types";
 import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
+import { fireAutoResumeSweepOnce } from "@/lib/auto-resume";
 import { normalizeToolCalls } from "@/lib/normalize";
 import { continueShortcutLabel, isContinueBannerDismissed, rememberContinueBannerDismissed, type ContinueBanner } from "@/lib/continue-directives";
 import { stripAnsi } from "@/lib/ansi";
@@ -968,14 +969,17 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       const stateRes = await fetch(`/api/agent/${encodeURIComponent(requestedRuntimeId)}`);
       if (!stateRes.ok) {
         // Server unreachable or mid-restart: the wrapper may be gone. Give the
-        // following connection the cold-start budget instead of failing fast.
+        // following connection the cold-start budget instead of failing fast,
+        // and let the auto-resume sweep check what a restart cut mid-run.
         coldStartRef.current = true;
+        fireAutoResumeSweepOnce();
       } else {
         const state = await stateRes.json() as { running?: boolean; state?: AgentStateResponse };
         if (!mountedRef.current || sessionIdRef.current !== sid) throw new Error("Session is no longer active");
         const stale = followRuntimeState(state.state, sid, requestedRuntimeId);
         if (!stale && !state.running) {
           coldStartRef.current = true;
+          fireAutoResumeSweepOnce();
           if (!state.state?.sessionId) {
             // The handle died without a continuation record (server restart,
             // not idle shutdown), so the server cannot translate it back to a

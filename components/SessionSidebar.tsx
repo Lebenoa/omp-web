@@ -6,6 +6,7 @@ import { loadExplorerOpen, saveExplorerOpen } from "@/lib/file-explorer-state";
 import { dispatchSessionRowContextMenu } from "@/lib/session-row-context-menu";
 import { restoreSessionContinuation } from "@/lib/workspace-memory";
 import { skillExpansionToCommand } from "@/lib/slash-display";
+import { fireAutoResumeSweepOnce } from "@/lib/auto-resume";
 import { useI18n } from "@/hooks/useI18n";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
@@ -664,6 +665,10 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
     }
     if (completedInBackground.length > 0) {
       onBackgroundTaskDone?.();
+      // A running session vanished from the snapshot — a normal completion or
+      // a restart. Either way the sweep is a safe one-shot: its classifier
+      // only resumes tails with an unanswered prompt, so completed runs no-op.
+      fireAutoResumeSweepOnce();
     }
 
     previousActivitySnapshotRef.current = activitySnapshot;
