@@ -17,7 +17,9 @@ import {
   getDocumentMime,
   getFileExt,
   getImageMime,
+  getVideoMime,
 } from "@/lib/file-types";
+import { pptxSlideOrder, pptxSlideParagraphs } from "@/lib/office-preview";
 import { resolveDirentIsDirectory } from "@/lib/file-dirent";
 import { isFilePathReferencedBySession } from "@/lib/session-file-references";
 import { isApiRequestAllowed } from "@/lib/request-security";
@@ -461,6 +463,10 @@ export async function GET(
       if (audioMime) {
         return streamFile(filePath, stat, audioMime, request.headers.get("range"));
       }
+      const videoMime = getVideoMime(filePath);
+      if (videoMime) {
+        return streamFile(filePath, stat, videoMime, request.headers.get("range"));
+      }
       const documentMime = getDocumentMime(filePath);
       if (documentMime) {
         return streamFile(filePath, stat, documentMime, request.headers.get("range"));
@@ -477,7 +483,7 @@ export async function GET(
       if (!stat.isFile()) {
         return NextResponse.json({ error: "Not a file" }, { status: 400 });
       }
-      const mime = getImageMime(filePath) || getAudioMime(filePath) || getDocumentMime(filePath) || "application/octet-stream";
+      const mime = getImageMime(filePath) || getAudioMime(filePath) || getVideoMime(filePath) || getDocumentMime(filePath) || "application/octet-stream";
       return streamFile(filePath, stat, mime, request.headers.get("range"), true);
     }
 
@@ -487,11 +493,12 @@ export async function GET(
       }
       const imageMime = getImageMime(filePath);
       const audioMime = getAudioMime(filePath);
+      const videoMime = getVideoMime(filePath);
       const documentMime = getDocumentMime(filePath);
       return NextResponse.json({
         size: stat.size,
         language: getLanguage(filePath),
-        mime: imageMime || audioMime || documentMime || "text/plain",
+        mime: imageMime || audioMime || videoMime || documentMime || "text/plain",
         previewKind: documentPreviewKind(filePath),
       });
     }
@@ -500,22 +507,61 @@ export async function GET(
       if (!stat.isFile()) {
         return NextResponse.json({ error: "Not a file" }, { status: 400 });
       }
-      if (getFileExt(filePath) !== "docx") {
+      const ext = getFileExt(filePath);
+      if (ext !== "docx" && ext !== "xlsx" && ext !== "pptx") {
         return NextResponse.json({ error: "Preview not available for this file type" }, { status: 400 });
       }
       if (stat.size > DOCX_PREVIEW_MAX_BYTES) {
-        return NextResponse.json({ error: "DOCX too large for preview (>10MB)" }, { status: 413 });
+        return NextResponse.json({ error: "Document too large for preview (>10MB)" }, { status: 413 });
       }
 
-      const mammoth = await import("mammoth");
-      const result = await mammoth.convertToHtml(
-        { path: filePath },
-        {
-          externalFileAccess: false,
-          convertImage: mammoth.images.dataUri,
-        }
-      );
-      const html = wrapDocxPreviewHtml(result.value, path.basename(filePath));
+      const fileName = path.basename(filePath);
+      let bodyHtml: string;
+
+      // Heavyweight converters load lazily (mammoth precedent): the route
+      // module must not pull ~10MB of office parsers into the server startup
+      // path — only a preview request ever needs one.
+      if (ext === "docx") {
+        const mammoth = await import("mammoth");
+        const result = await mammoth.convertToHtml(
+          { path: filePath },
+          {
+            externalFileAccess: false,
+            convertImage: mammoth.images.dataUri,
+          }
+        );
+        bodyHtml = result.value;
+      } else if (ext === "xlsx") {
+        const xlsx = await import("xlsx");
+        // xlsx.readFile's internal fs bridge breaks under Bun; read the bytes
+        // ourselves (the same path the pptx/jszip branch uses).
+        const workbook = xlsx.read(await fs.promises.readFile(filePath), { type: "buffer", cellDates: true });
+        bodyHtml = workbook.SheetNames
+          .map((name, index) => {
+            const sheet = workbook.Sheets[name];
+            // sheet_to_html wraps in a full <html> doc; keep just the table
+            // so it renders inside the preview shell.
+            const raw = xlsx.utils.sheet_to_html(sheet, { id: `sheet-${index}` });
+            const table = raw.match(/<table[\s\S]*<\/table>/)?.[0] ?? raw;
+            return `<h2>${escapeHtml(name)}</h2>${table}`;
+          })
+          .join("\n");
+      } else {
+        const jszip = (await import("jszip")).default;
+        const zip = await jszip.loadAsync(await fs.promises.readFile(filePath));
+        const slideNames = pptxSlideOrder(Object.keys(zip.files));
+        const slides = await Promise.all(
+          slideNames.map((name) => zip.files[name].async("string")),
+        );
+        bodyHtml = slides
+          .map((xml, index) => {
+            const paragraphs = pptxSlideParagraphs(xml).map((p) => `<p>${escapeHtml(p)}</p>`).join("");
+            return `<h2>Slide ${index + 1}</h2>${paragraphs || "<p class=\"slide-empty\">(no text)</p>"}`;
+          })
+          .join("\n");
+      }
+
+      const html = wrapDocxPreviewHtml(bodyHtml, fileName);
       return new Response(html, {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
