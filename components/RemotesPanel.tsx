@@ -49,7 +49,7 @@ function formatSize(size: number | null): string {
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function RemotesPanel({ onClose }: { onClose: () => void }) {
+export function RemotesPanel({ onClose, onOpenWorkspace }: { onClose: () => void; onOpenWorkspace?: (cwd: string) => void }) {
   const { t } = useI18n();
   const [sshHosts, setSshHosts] = useState<SshHostInfo[]>([]);
   const [dockerContexts, setDockerContexts] = useState<DockerContext[]>([]);
@@ -174,6 +174,34 @@ export function RemotesPanel({ onClose }: { onClose: () => void }) {
       return next;
     });
   }, []);
+
+  const openWorkspace = useCallback(async (mode: "sshfs" | "exec") => {
+    if (!target) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/remotes/workspace", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          host: target.kind === "ssh" ? target.host : target.container,
+          root: path,
+          mode,
+        }),
+      });
+      const data = await res.json().catch(() => ({})) as { cwd?: string; error?: string };
+      if (!res.ok || data.error || !data.cwd) {
+        setError(data.error ?? `HTTP ${res.status}`);
+        return;
+      }
+      onOpenWorkspace?.(data.cwd);
+      onClose();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }, [target, path, onOpenWorkspace, onClose]);
 
   return (
     <div
@@ -300,6 +328,22 @@ export function RemotesPanel({ onClose }: { onClose: () => void }) {
                 style={{ flexShrink: 0, padding: "3px 10px", borderRadius: 5, border: "1px solid var(--border)", background: currentPin() ? "rgba(37,99,235,0.12)" : "var(--bg)", color: currentPin() ? "var(--accent)" : "var(--text-muted)", cursor: "pointer", fontSize: 11 }}
               >
                 {currentPin() ? (justPinned ? "✓ " : "") + t("remotes.pinned") : t("remotes.pin")}
+              </button>
+              <button
+                onClick={() => void openWorkspace("sshfs")}
+                disabled={busy}
+                title={t("remotes.openMountHint")}
+                style={{ flexShrink: 0, padding: "3px 10px", borderRadius: 5, border: "none", background: "var(--accent)", color: "#fff", cursor: busy ? "default" : "pointer", fontSize: 11, opacity: busy ? 0.6 : 1 }}
+              >
+                {busy ? "…" : t("remotes.openMount")}
+              </button>
+              <button
+                onClick={() => void openWorkspace("exec")}
+                disabled={busy}
+                title={t("remotes.openExecHint")}
+                style={{ flexShrink: 0, padding: "3px 10px", borderRadius: 5, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", cursor: busy ? "default" : "pointer", fontSize: 11, opacity: busy ? 0.6 : 1 }}
+              >
+                {t("remotes.openExec")}
               </button>
               {busy && <span style={{ color: "var(--text-dim)", fontSize: 11 }}>…</span>}
             </div>

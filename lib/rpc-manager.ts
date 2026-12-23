@@ -44,6 +44,10 @@ import { parseApprovalAnswer } from "./approval-answers";
 import { GoalModeController } from "./goal-mode";
 import { WebPlanController } from "./plan-mode";
 import { WebLoopController } from "./loop-mode";
+import { readRemoteMarker } from "./remote-session";
+import { createRemoteTools } from "./remote-tools";
+import { createSshRemoteRunner } from "./remote-runner";
+import { mountRemoteWorkspace } from "./remote-mount";
 import { reconnectMcpManagerServer } from "@oh-my-pi/pi-coding-agent/mcp/oauth-reauth";
 import type { MCPManager } from "@oh-my-pi/pi-coding-agent/mcp/manager";
 import type {
@@ -2207,8 +2211,22 @@ export async function startRpcSession(
         ...(toolsOption !== undefined ? { toolNames: toolsOption, restrictToolNames: true } : {}),
         ...(untrusted ?? {}),
       };
-      // Same fields omp's (removed) `applyResolvedSystemPromptInputs` helper set:
-      // the prompt text already went through omp's templates when resolved.
+      // Remote workspaces: when the cwd is a remote backing dir, make the
+      // session operate against the remote. exec mode swaps the core tools for
+      // SSH-forwarding implementations; sshfs mode mounts the remote root so
+      // the builtin tools see it as a real local path.
+      const remoteMarker = readRemoteMarker(sessionCwd);
+      if (remoteMarker) {
+        if (remoteMarker.mode === "exec") {
+          sessionOptions.customTools = createRemoteTools(
+            remoteMarker,
+            sessionCwd,
+            createSshRemoteRunner(remoteMarker.host),
+          );
+        } else {
+          await mountRemoteWorkspace(remoteMarker);
+        }
+      }
       if (systemPrompts.systemPrompt !== undefined) sessionOptions.customSystemPrompt = systemPrompts.systemPrompt;
       if (systemPrompts.appendPrompt) sessionOptions.appendSystemPrompt = systemPrompts.appendPrompt;
       const { session: inner, eventBus, setToolUIContext } = await createAgentSession(sessionOptions);

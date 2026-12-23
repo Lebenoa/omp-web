@@ -1146,7 +1146,7 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
       </div>
 
       {remotesOpen && (
-        <RemotesPanel onClose={() => setRemotesOpen(false)} />
+        <RemotesPanel onClose={() => setRemotesOpen(false)} onOpenWorkspace={(cwd) => handleNewSession(cwd)} />
       )}
 
       <div

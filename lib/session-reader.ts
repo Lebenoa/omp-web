@@ -10,6 +10,7 @@ import { closeSync, existsSync, openSync, readSync } from "fs";
 import { normalize as normalizePath } from "path";
 import type { AgentMessage, SessionEntry, SessionHeader, SessionInfo, SessionContext } from "./types";
 import type { ContextUsage } from "./omp-types";
+import { readRemoteMarker } from "./remote-session";
 import type { SessionEntry as OmpSessionEntry, SessionInfo as OmpSessionInfo } from "@oh-my-pi/pi-coding-agent";
 import { getOmpRuntime } from "./omp-runtime";
 import { normalizeToolCalls } from "./normalize";
@@ -27,9 +28,13 @@ export async function attachSessionProjectInfo(sessions: SessionInfo[]): Promise
 
   return sessions.map((session) => {
     const project = session.cwd ? projectByCwd.get(session.cwd) : undefined;
+    // Remote workspaces display as `host : root` instead of the marker dir.
+    const remote = session.cwd ? readRemoteMarker(session.cwd) : null;
     return {
       ...session,
-      projectRoot: project?.projectRoot ?? session.cwd,
+      projectRoot: remote
+        ? `${remote.host} : ${remote.root}`
+        : project?.projectRoot ?? session.cwd,
       ...(project?.isWorktree && project.branch ? { worktreeBranch: project.branch } : {}),
     };
   });
