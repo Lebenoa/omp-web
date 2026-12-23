@@ -109,3 +109,60 @@ export function parseRemoteListing(output: string): RemoteEntry[] {
 export function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
+
+/**
+ * POSIX sh argument escaping that never emits single quotes: double-quote and
+ * escape `"`, `$`, backtick and backslash. Used for paths inside scripts that
+ * ride in an outer single-quoted wrapper, so the payload must stay
+ * single-quote-free (the `'`-in-filename case is rejected by buildRemoteScript).
+ */
+export function shDoubleQuote(value: string): string {
+  return `"${value.replace(/[\\"$`]/g, "\\$&")}"`;
+}
+
+/** Escapes user path content for the inside of a double-quoted sh word. */
+export function shEscapeDoubleQuoted(value: string): string {
+  return value.replace(/[\\"$`]/g, "\\$&");
+}
+
+/**
+ * `~` and `~/…` become `$HOME…` so /bin/sh (not the login shell) expands them.
+ * The `$HOME` part is generated and must interpolate, so only the remainder of
+ * the path is escaped.
+ */
+export function pathForSh(value: string): string {
+  if (value === "~") return '"$HOME"';
+  if (value.startsWith("~/")) return `"$HOME${shEscapeDoubleQuoted(value.slice(1))}"`;
+  return shDoubleQuote(value);
+}
+
+/**
+ * Remote commands are executed as `sh -c '<script>'` because sshd hands the
+ * command to the login shell, which may be nushell, fish or something else
+ * that mis-parses POSIX syntax (e.g. nu's builtin `find` rejects -printf).
+ * The payload must therefore contain no single quotes — it is parsed only by
+ * /bin/sh, exactly once.
+ */
+export interface RemoteScriptError extends Error {
+  code: "unsafe-path";
+}
+
+/** The browser directory listing (find -printf), single-quote-free. */
+export function remoteListScript(rawPath: string, maxEntries = 500): string {
+  return `find ${pathForSh(rawPath)} -mindepth 1 -maxdepth 1 -printf "%y\\t%f\\t%s\\n" 2>/dev/null | head -${maxEntries}`;
+}
+
+/** The file read (dd), single-quote-free. */
+export function remoteReadScript(rawPath: string, maxBytes: number): string {
+  return `dd if=${pathForSh(rawPath)} bs=1 count=${Math.floor(maxBytes)} 2>/dev/null`;
+}
+
+/** Wraps a single-quote-free script for ANY remote login shell. */
+export function shellCommandForRemote(script: string): string {
+  if (script.includes("'")) {
+    const error = new Error("remote path contains a single quote, which cannot be escaped portably") as RemoteScriptError;
+    error.code = "unsafe-path";
+    throw error;
+  }
+  return `sh -c '${script}'`;
+}

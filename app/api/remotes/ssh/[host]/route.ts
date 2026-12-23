@@ -5,18 +5,20 @@ import { homedir } from "os";
 import { join } from "path";
 import { promisify } from "util";
 import { isApiRequestAllowed } from "@/lib/request-security";
-import { parseRemoteListing, parseSshConfigHosts, shellQuote } from "@/lib/remotes";
+import { parseRemoteListing, parseSshConfigHosts, remoteListScript, remoteReadScript, shellCommandForRemote } from "@/lib/remotes";
 
 const execFileAsync = promisify(execFile);
 const REMOTE_READ_MAX_BYTES = 1024 * 1024;
 
-async function sshRun(host: string, command: string): Promise<string> {
+async function sshRun(host: string, script: string): Promise<string> {
+  // Route the script through `sh -c '…'` so the remote login shell (bash,
+  // zsh, fish, nushell, …) only ever parses a single-quoted string.
   const { stdout } = await execFileAsync("ssh", [
     "-o", "BatchMode=yes",
     "-o", "ConnectTimeout=5",
     "-o", "StrictHostKeyChecking=accept-new",
     host,
-    command,
+    shellCommandForRemote(script),
   ], { timeout: 15_000, maxBuffer: 4 * 1024 * 1024 });
   return stdout;
 }
@@ -48,11 +50,11 @@ export async function GET(
     const path = url.searchParams.get("path") || "~";
 
     if (mode === "read") {
-      const out = await sshRun(host, `dd if=${shellQuote(path)} bs=1 count=${REMOTE_READ_MAX_BYTES} 2>/dev/null`);
+      const out = await sshRun(host, remoteReadScript(path, REMOTE_READ_MAX_BYTES));
       return NextResponse.json({ content: out, size: out.length, truncated: out.length >= REMOTE_READ_MAX_BYTES });
     }
     if (mode === "list") {
-      const out = await sshRun(host, `find ${shellQuote(path)} -mindepth 1 -maxdepth 1 -printf '%y\\t%f\\t%s\\n' 2>/dev/null | head -500`);
+      const out = await sshRun(host, remoteListScript(path));
       return NextResponse.json({ entries: parseRemoteListing(out) });
     }
     return NextResponse.json({ error: "Invalid mode" }, { status: 400 });
