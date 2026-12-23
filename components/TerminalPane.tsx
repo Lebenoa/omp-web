@@ -72,8 +72,11 @@ export function TerminalPane({ cwd, onExit }: Props) {
     }
 
     const dims = fitAddon.proposeDimensions();
-    const startingCols = dims?.cols ?? 80;
-    const startingRows = dims?.rows ?? 24;
+    // The container may not be measurable at mount (panel mid-layout); a 0x0
+    // viewport would resize the term to nothing and report 0 columns to the
+    // pty. Fall back to the classic 80x24 until the ResizeObserver fits it.
+    const startingCols = dims && dims.cols > 2 ? dims.cols : 80;
+    const startingRows = dims && dims.rows > 1 ? dims.rows : 24;
     term.resize(startingCols, startingRows);
 
     // Ctrl+Shift+C (Cmd+Shift+C on mac): copy the terminal selection to the

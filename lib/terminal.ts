@@ -48,14 +48,18 @@ function getRegistry(): TerminalRegistry {
 
 let nextTerminalId = 1;
 
-function shellCommand(): string[] {
+function shellCommand(columns: number, rows: number): string[] {
   const shell = process.env.SHELL || "bash";
   const base = shell.split("/").pop() ?? "bash";
   // nushell refuses to treat a non-tty stdin as interactive: `nu -i` prints
   // its config (e.g. fastfetch) and exits immediately. `script` gives the
-  // shell a real pty on stdin no matter that our own stdin is a pipe.
+  // shell a real pty on stdin no matter that our own stdin is a pipe. That
+  // pty starts at 0x0 (its size comes from the terminal that spawned it — a
+  // pipe here), so pin the window size with `stty` before exec'ing the shell;
+  // otherwise nushell renders 0-column tables ("Couldn't fit table into 0
+  // columns!").
   if (base === "nu" || base === "nushell") {
-    return ["script", "-qefc", shell, "/dev/null"];
+    return ["script", "-qefc", `stty cols ${columns} rows ${rows}; ${shell}`, "/dev/null"];
   }
   return [shell, "-i"];
 }
@@ -71,7 +75,7 @@ export async function createTerminalSession(cwd: string, columns: number, rows: 
   // stdout, writable stdin) even though the published bun-types lack the pty
   // option — cast past the stale typing, verified live before wiring.
   const proc = Bun.spawn({
-    cmd: shellCommand(),
+    cmd: shellCommand(columns, rows),
     pty: true,
     stdin: "pipe",
     cwd,
