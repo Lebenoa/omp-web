@@ -4,6 +4,10 @@
  * ioctl, so COLUMNS/LINES are pinned at spawn for bash-compatible wrapping
  * and resizes are not forwarded server-side — full-screen TUI apps degrade;
  * line-oriented shells, prompts and escape-sequence output work.
+ *
+ * nushell (the default shell here) additionally requires a tty on stdin to
+ * stay interactive — without one it prints the startup config and exits — so
+ * nushell gets wrapped in `script -qefc`, which allocates a pty for it.
  */
 
 export interface TerminalSessionInfo {
@@ -45,7 +49,15 @@ function getRegistry(): TerminalRegistry {
 let nextTerminalId = 1;
 
 function shellCommand(): string[] {
-  return [process.env.SHELL || "bash", "-i"];
+  const shell = process.env.SHELL || "bash";
+  const base = shell.split("/").pop() ?? "bash";
+  // nushell refuses to treat a non-tty stdin as interactive: `nu -i` prints
+  // its config (e.g. fastfetch) and exits immediately. `script` gives the
+  // shell a real pty on stdin no matter that our own stdin is a pipe.
+  if (base === "nu" || base === "nushell") {
+    return ["script", "-qefc", shell, "/dev/null"];
+  }
+  return [shell, "-i"];
 }
 
 /**
