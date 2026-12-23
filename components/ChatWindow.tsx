@@ -731,6 +731,9 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
                 <div
                   role="status"
                   style={{
+                    position: "sticky",
+                    top: 0,
+                    zIndex: 10,
                     display: "flex",
                     alignItems: "center",
                     gap: 10,
@@ -738,7 +741,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
                     padding: "7px 12px",
                     border: "1px solid color-mix(in srgb, var(--accent) 30%, var(--border))",
                     borderRadius: 7,
-                    background: "color-mix(in srgb, var(--accent) 6%, var(--bg-panel))",
+                    background: "color-mix(in srgb, var(--bg-panel) 94%, var(--accent) 6%)",
                     color: "var(--text)",
                     fontSize: 12,
                   }}
