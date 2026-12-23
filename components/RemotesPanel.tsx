@@ -11,6 +11,37 @@ type BrowseTarget =
   | { kind: "ssh"; host: string; path: string }
   | { kind: "docker"; container: string; path: string };
 
+interface RemotePin {
+  kind: "ssh" | "docker";
+  /** ssh host or docker container. */
+  target: string;
+  path: string;
+}
+
+const PINS_KEY = "omp-remote-pins";
+
+function loadPins(): RemotePin[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem(PINS_KEY) ?? "[]") as unknown;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter((pin): pin is RemotePin => {
+      if (!pin || typeof pin !== "object") return false;
+      const record = pin as Record<string, unknown>;
+      return (record.kind === "ssh" || record.kind === "docker")
+        && typeof record.target === "string" && record.target.length > 0
+        && typeof record.path === "string" && record.path.length > 0;
+    });
+  } catch {
+    return [];
+  }
+}
+
+function savePins(pins: RemotePin[]): void {
+  try {
+    localStorage.setItem(PINS_KEY, JSON.stringify(pins));
+  } catch { /* storage unavailable */ }
+}
+
 function formatSize(size: number | null): string {
   if (size === null) return "";
   if (size < 1024) return `${size} B`;
@@ -24,10 +55,16 @@ export function RemotesPanel({ onClose }: { onClose: () => void }) {
   const [dockerContexts, setDockerContexts] = useState<DockerContext[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [target, setTarget] = useState<BrowseTarget | null>(null);
+  const [pins, setPins] = useState<RemotePin[]>([]);
+  const [justPinned, setJustPinned] = useState(false);
   const [path, setPath] = useState<string>("");
   const [entries, setEntries] = useState<RemoteEntry[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [content, setContent] = useState<{ text: string; size: number; truncated: boolean; at: string } | null>(null);
+
+  useEffect(() => {
+    setPins(loadPins());
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -101,6 +138,43 @@ export function RemotesPanel({ onClose }: { onClose: () => void }) {
     return host.user ? `${host.user}@${base}` : base;
   };
 
+  const pinKey = (pin: RemotePin): string => `${pin.kind}:${pin.target}:${pin.path}`;
+  const currentPin = (): RemotePin | null => {
+    if (!target) return null;
+    const probe: RemotePin = {
+      kind: target.kind,
+      target: target.kind === "ssh" ? target.host : target.container,
+      path,
+    };
+    return pins.find((pin) => pinKey(pin) === pinKey(probe)) ?? null;
+  };
+
+  const togglePin = useCallback(() => {
+    if (!target) return;
+    const probe: RemotePin = {
+      kind: target.kind,
+      target: target.kind === "ssh" ? target.host : target.container,
+      path,
+    };
+    setPins((previous) => {
+      const existing = previous.find((pin) => pinKey(pin) === pinKey(probe));
+      const next = existing
+        ? previous.filter((pin) => pinKey(pin) !== pinKey(probe))
+        : [...previous, probe];
+      savePins(next);
+      return next;
+    });
+    setJustPinned((previous) => !previous);
+  }, [target, path]);
+
+  const removePin = useCallback((pin: RemotePin) => {
+    setPins((previous) => {
+      const next = previous.filter((other) => pinKey(other) !== pinKey(pin));
+      savePins(next);
+      return next;
+    });
+  }, []);
+
   return (
     <div
       role="dialog"
@@ -147,6 +221,34 @@ export function RemotesPanel({ onClose }: { onClose: () => void }) {
 
         {!target && (
           <div style={{ flex: 1, overflow: "auto", padding: 16, display: "flex", flexDirection: "column", gap: 18 }}>
+            {pins.length > 0 && (
+              <section>
+                <h3 style={{ margin: "0 0 8px", fontSize: 12, color: "var(--text-dim)", fontWeight: 600 }}>{t("remotes.workspaces")}</h3>
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  {pins.map((pin) => (
+                    <div key={pinKey(pin)} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                      <button
+                        onClick={() => pin.kind === "ssh"
+                          ? void browse({ kind: "ssh", host: pin.target, path: pin.path })
+                          : void browse({ kind: "docker", container: pin.target, path: pin.path })}
+                        style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, padding: "7px 10px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", cursor: "pointer", textAlign: "left", fontSize: 12, fontFamily: "var(--font-mono)", minWidth: 0 }}
+                      >
+                        <span style={{ color: "var(--accent)", flexShrink: 0 }}>{pin.kind === "ssh" ? "↗" : "◆"}</span>
+                        <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{pin.target} : {pin.path}</span>
+                      </button>
+                      <button
+                        onClick={() => removePin(pin)}
+                        title={t("remotes.removePin")}
+                        aria-label={t("remotes.removePin")}
+                        style={{ flexShrink: 0, background: "none", border: "none", color: "var(--text-dim)", cursor: "pointer", fontSize: 12, padding: "6px 8px" }}
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
             <section>
               <h3 style={{ margin: "0 0 8px", fontSize: 12, color: "var(--text-dim)", fontWeight: 600 }}>{t("remotes.sshHosts")}</h3>
               {sshHosts.length === 0 ? (
@@ -191,6 +293,14 @@ export function RemotesPanel({ onClose }: { onClose: () => void }) {
               <span style={{ flex: 1, fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", minWidth: 0 }}>
                 {target.kind === "ssh" ? target.host : target.container} : {path}
               </span>
+              <button
+                onClick={togglePin}
+                title={currentPin() ? t("remotes.unpin") : t("remotes.pin")}
+                aria-pressed={currentPin() !== null}
+                style={{ flexShrink: 0, padding: "3px 10px", borderRadius: 5, border: "1px solid var(--border)", background: currentPin() ? "rgba(37,99,235,0.12)" : "var(--bg)", color: currentPin() ? "var(--accent)" : "var(--text-muted)", cursor: "pointer", fontSize: 11 }}
+              >
+                {currentPin() ? (justPinned ? "✓ " : "") + t("remotes.pinned") : t("remotes.pin")}
+              </button>
               {busy && <span style={{ color: "var(--text-dim)", fontSize: 11 }}>…</span>}
             </div>
             <div style={{ flex: 1, overflow: "auto", padding: 8 }}>
