@@ -14,6 +14,20 @@ omp-web is the browser workspace for [omp (oh-my-pi)](https://github.com/can1357
 
 It is not a separate agent: omp-web runs omp's own SDK in-process, against the same `~/.omp/agent` directory, so a session started in the terminal continues in the browser and back again.
 
+## What the web adds over the terminal
+
+Both surfaces drive the same engine — the SDK, the session files, model roles, `SYSTEM.md`/`APPEND_SYSTEM.md` resolution, skills, plugins, MCP, and project trust — so nothing here forks the agent. What the web surface adds is everything a terminal cannot show or reach:
+
+- **A project workspace instead of a run**: sessions grouped by project in a sidebar, cross-session search over your own prompts, fork and in-session branch navigators, and per-turn file rewind with git/baseline restore.
+- **Chat beside the code**: a file tree and a previewer (PDF, DOCX, XLSX, PPTX, images, audio/video) flanking the transcript, an execution panel that shows the live plan, the tool running now, and silence/loop/failure thresholds, plus a PTY terminal pane inside the browser.
+- **Remote workspaces**: browse SSH hosts and Docker containers from the sidebar; open any folder as a workspace either through an sshfs mount (the full builtin tool set operates on the remote tree) or through dedicated SSH-forwarded `read`/`write`/`edit`/`bash`/`glob`/`grep` tools that run on the remote host without a mount.
+- **Configuration and control without the terminal**: provider API keys and OAuth logins, model-connection tests, `models.yml` editing, plugin and skill management, MCP server config, extension permission grant/revoke with per-action approval prompts, model-role assignment, and a password lock for the web server.
+- **Collaboration**: share links with expiry serving a public read-only page, dense HTML session export, local feedback tickets, operator-published notice banners, and a settings/session export-and-import archive for moving machines.
+- **Different input paths**: voice dictation through the browser's speech API, and QR-code pairing so a phone can command the same server.
+- **Maintenance chrome**: an inline update indicator with release notes, an onboarding card that offers one-click migration of legacy Claude/Codex/agents-era configs into `.omp/`, and local usage aggregates (message/tool counts, 14-day activity) derived from your own transcripts.
+
+The terminal is not lost: the embedded PTY pane, configurable send/newline keybindings, and the same model-role and tool controls keep terminal habits available on the web.
+
 ## Features
 
 - **Pick work back up**: browse previous omp conversations by project without digging through terminal history or session paths.
