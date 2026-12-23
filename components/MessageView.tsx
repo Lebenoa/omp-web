@@ -971,9 +971,10 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
 
   if (isBashTool) {
     const commandText = isRecord(block.input) && typeof block.input.command === "string" ? block.input.command : "";
-    // A pending command has no result yet: keep its live output visible no
-    // matter what the user toggled.
-    const showBody = bashExpanded || !result;
+    // A pending command has no result yet: show its live output unless the
+    // collapse default is on — a user who sets bash collapsed wants the
+    // header only, not a forced-open stream.
+    const showBody = bashExpanded || (!result && !bashCollapseDefault);
     return (
       <div style={{
         borderRadius: 7,
@@ -1079,8 +1080,8 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
         </svg>
       </button>
 
-      {resultDiff && (
-        <div style={{ maxHeight: expanded ? 560 : 260, overflowY: "auto", overflowX: "hidden", borderTop: "1px solid rgba(34,197,94,0.15)" }}>
+      {resultDiff && expanded && (
+        <div style={{ maxHeight: 560, overflowY: "auto", overflowX: "hidden", borderTop: "1px solid rgba(34,197,94,0.15)" }}>
           <PairedDiffResult diff={resultDiff} />
         </div>
       )}
