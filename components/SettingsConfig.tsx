@@ -329,6 +329,8 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
       { key: "web:collapseThinking", label: t("settings.collapseThinking"), description: t("settings.collapseThinkingDesc"), section: "themes", anchorId: "setting-web-collapseThinking" },
       { key: "web:collapseBash", label: t("settings.collapseBash"), description: t("settings.collapseBashDesc"), section: "themes", anchorId: "setting-web-collapseBash" },
       { key: "web:collapseTodo", label: t("settings.collapseTodo"), description: t("settings.collapseTodoDesc"), section: "themes", anchorId: "setting-web-collapseTodo" },
+      { key: "web:collapseEdit", label: t("settings.collapseEdit"), description: t("settings.collapseEditDesc"), section: "themes", anchorId: "setting-web-collapseEdit" },
+      { key: "web:collapseAsk", label: t("settings.collapseAsk"), description: t("settings.collapseAskDesc"), section: "themes", anchorId: "setting-web-collapseAsk" },
       { key: "web:sendShortcut", label: t("settings.sendShortcut"), description: t("settings.sendShortcutDesc"), section: "themes", anchorId: "setting-web-sendShortcut" },
       { key: "web:themeDark", label: t("settings.themeMapping", { mode: "dark" }), description: "", section: "themes", anchorId: "setting-theme-dark" },
       { key: "web:themeLight", label: t("settings.themeMapping", { mode: "light" }), description: "", section: "themes", anchorId: "setting-theme-light" },
@@ -470,6 +472,24 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
               </div>
               <div className={styles.settingControl}>
                 <button type="button" className={styles.switch} data-on={collapseDefaults.todo} aria-pressed={collapseDefaults.todo} aria-label={t("settings.collapseTodo")} onClick={() => setBlockCollapsedDefault("todo", !collapseDefaults.todo)} />
+              </div>
+            </div>
+            <div id="setting-web-collapseEdit" className={settingRowClass("setting-web-collapseEdit")}>
+              <div>
+                <div className={styles.settingLabel}>{t("settings.collapseEdit")}</div>
+                <div className={styles.settingDescription}>{t("settings.collapseEditDesc")}</div>
+              </div>
+              <div className={styles.settingControl}>
+                <button type="button" className={styles.switch} data-on={collapseDefaults.edit} aria-pressed={collapseDefaults.edit} aria-label={t("settings.collapseEdit")} onClick={() => setBlockCollapsedDefault("edit", !collapseDefaults.edit)} />
+              </div>
+            </div>
+            <div id="setting-web-collapseAsk" className={settingRowClass("setting-web-collapseAsk")}>
+              <div>
+                <div className={styles.settingLabel}>{t("settings.collapseAsk")}</div>
+                <div className={styles.settingDescription}>{t("settings.collapseAskDesc")}</div>
+              </div>
+              <div className={styles.settingControl}>
+                <button type="button" className={styles.switch} data-on={collapseDefaults.ask} aria-pressed={collapseDefaults.ask} aria-label={t("settings.collapseAsk")} onClick={() => setBlockCollapsedDefault("ask", !collapseDefaults.ask)} />
               </div>
             </div>
           </div>

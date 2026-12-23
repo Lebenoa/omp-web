@@ -3,13 +3,13 @@
 import { useSyncExternalStore } from "react";
 
 /**
- * Whether a block type (thinking / bash / todo) starts collapsed in the
- * transcript. A pure browser preference (the settings panel writes it) —
- * stored in localStorage, never in omp config, because one browser's reading
+ * Whether a block type (thinking / bash / todo / edit / ask) starts collapsed
+ * in the transcript. A pure browser preference (the settings panel writes it)
+ * — stored in localStorage, never in omp config, because one browser's reading
  * hygiene is not another's. Per-type keys; the old single "thinking" key is
  * migrated on first read.
  */
-export type BlockKind = "thinking" | "bash" | "todo";
+export type BlockKind = "thinking" | "bash" | "todo" | "edit" | "ask";
 
 const STORAGE_PREFIX = "omp-block-collapsed-default-";
 const LEGACY_THINKING_KEY = "omp-thinking-collapsed-default";
@@ -17,6 +17,8 @@ const DEFAULT_COLLAPSED: Record<BlockKind, boolean> = {
   thinking: false,
   bash: false,
   todo: false,
+  edit: false,
+  ask: false,
 };
 
 function storageKey(kind: BlockKind): string {
@@ -74,7 +76,9 @@ export function useBlockCollapseDefaults(): Record<BlockKind, boolean> {
   const thinking = useBlockCollapseDefault("thinking");
   const bash = useBlockCollapseDefault("bash");
   const todo = useBlockCollapseDefault("todo");
-  return { thinking, bash, todo };
+  const edit = useBlockCollapseDefault("edit");
+  const ask = useBlockCollapseDefault("ask");
+  return { thinking, bash, todo, edit, ask };
 }
 
 export function useBlockCollapseDefault(kind: BlockKind): boolean {

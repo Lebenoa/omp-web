@@ -805,6 +805,10 @@ export const enLocale: LocalePlugin = {
     "settings.collapseBashDesc": "New bash tool blocks start collapsed; their live output still stays visible while a command is pending.",
     "settings.collapseTodo": "Collapse todo lists",
     "settings.collapseTodoDesc": "New todo lists start collapsed, showing just the task count and progress.",
+    "settings.collapseEdit": "Collapse edit blocks",
+    "settings.collapseEditDesc": "New file-edit tool cards start collapsed, showing just the tool name and diff stats.",
+    "settings.collapseAsk": "Collapse ask cards",
+    "settings.collapseAskDesc": "New ask-tool question/answer cards start collapsed, showing just the question.",
     "settings.themeMapping": "{mode} mapping",
   },
 };

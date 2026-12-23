@@ -805,6 +805,10 @@ export const zhCNLocale: LocalePlugin = {
     "settings.collapseBashDesc": "新的 bash 工具块默认折叠；命令执行中时实时输出仍保持可见。",
     "settings.collapseTodo": "折叠待办列表",
     "settings.collapseTodoDesc": "新的待办列表默认折叠，只显示任务数与进度。",
+    "settings.collapseEdit": "折叠编辑块",
+    "settings.collapseEditDesc": "新的文件编辑工具卡片默认折叠，只显示工具名与 diff 统计。",
+    "settings.collapseAsk": "折叠 ask 卡片",
+    "settings.collapseAskDesc": "新的 ask 工具问答卡片默认折叠，只显示问题。",
     "settings.themeMapping": "{mode} 映射",
   },
 };

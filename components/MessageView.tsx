@@ -922,7 +922,10 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
     normalizedToolName.endsWith("_edit") ||
     normalizedToolName.includes("str_replace") ||
     normalizedToolName.includes("replace_editor");
-  const [expanded, setExpanded] = useState(isEditTool);
+  // Edit tool cards honor their own default; a hand toggle wins.
+  const editCollapseDefault = useBlockCollapseDefault("edit");
+  const cardUserToggledRef = useRef(false);
+  const [expanded, setExpanded] = useState(isEditTool ? !editCollapseDefault : false);
   // Bash defaults open — unless the settings default says otherwise. A pending
   // command stays open so live output is never hidden behind a collapsed
   // header. Once toggled by hand, the global default stops applying.
@@ -933,6 +936,10 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
     if (bashUserToggledRef.current) return;
     setBashExpanded(!bashCollapseDefault);
   }, [bashCollapseDefault]);
+  useEffect(() => {
+    if (!isEditTool || cardUserToggledRef.current) return;
+    setExpanded(!editCollapseDefault);
+  }, [editCollapseDefault, isEditTool]);
   const inputStr = JSON.stringify(block.input, null, 2);
   const isTodoTool = normalizedToolName === "todo" || normalizedToolName.endsWith(".todo") || normalizedToolName.endsWith("_todo");
   const isBashTool = normalizedToolName === "bash" || normalizedToolName.startsWith("bash ") || normalizedToolName.endsWith(".bash") || normalizedToolName.endsWith("_bash");
@@ -1034,7 +1041,10 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
     >
 
       <button
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => {
+          cardUserToggledRef.current = true;
+          setExpanded((v) => !v);
+        }}
         aria-expanded={expanded}
         style={TOOL_CARD_HEADER_STYLE}
       >
@@ -2217,7 +2227,14 @@ function AskToolResultCard({ block, result, isError }: {
   isError: boolean;
 }) {
   const { t } = useI18n();
-  const [expanded, setExpanded] = useState(true);
+  // Ask cards honor the ask default; a hand toggle wins.
+  const askCollapseDefault = useBlockCollapseDefault("ask");
+  const askUserToggledRef = useRef(false);
+  const [expanded, setExpanded] = useState(!askCollapseDefault);
+  useEffect(() => {
+    if (askUserToggledRef.current) return;
+    setExpanded(!askCollapseDefault);
+  }, [askCollapseDefault]);
   const html = isRecord(block.input) && typeof block.input.html === "string" ? block.input.html : "";
   const questionText = html ? stripHtmlText(html) : null;
   const resultText = toolResultText(result);
@@ -2246,7 +2263,10 @@ function AskToolResultCard({ block, result, isError }: {
         block={block}
         isError={isError}
         expanded={expanded}
-        onToggle={() => setExpanded((v) => !v)}
+        onToggle={() => {
+          askUserToggledRef.current = true;
+          setExpanded((v) => !v);
+        }}
         snippet={questionText ? questionText.slice(0, 160) : (result ? undefined : null)}
         badge={badge}
       />
