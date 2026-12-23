@@ -44,6 +44,28 @@ export async function isRemoteMounted(mountpoint: string): Promise<boolean> {
   return code === 0;
 }
 
+/**
+ * sshfs needs an absolute source path: its sftp subsystem does not expand `~`
+ * reliably in every server configuration. `~` / `~/…` are resolved against the
+ * remote home first (exec mode keeps the raw root — /bin/sh handles `~`).
+ */
+export function absoluteRootForHome(root: string, home: string): string {
+  if (root !== "~" && !root.startsWith("~/")) return root;
+  return root === "~" ? home : `${home}${root.slice(1)}`;
+}
+
+export async function resolveRemoteAbsoluteRoot(host: string, root: string): Promise<string> {
+  if (root !== "~" && !root.startsWith("~/")) return root;
+  const proc = Bun.spawn({
+    cmd: ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=accept-new", host, "sh -c 'echo $HOME'"],
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const home = (await new Response(proc.stdout).text()).trim();
+  if (!home.startsWith("/")) throw new Error(`cannot determine the remote home for ${host}`);
+  return absoluteRootForHome(root, home);
+}
+
 /** Mounts host:root at the deterministic mountpoint; no-op when already mounted. */
 export async function mountRemoteWorkspace(meta: RemoteWorkspaceMeta): Promise<string> {
   const mountpoint = remoteMountpoint(meta.host, meta.root);
@@ -51,8 +73,9 @@ export async function mountRemoteWorkspace(meta: RemoteWorkspaceMeta): Promise<s
   if (!(await sshfsAvailable())) {
     throw new Error("sshfs is not installed (pacman -S sshfs) — open the workspace in remote-exec mode instead");
   }
+  const absoluteRoot = await resolveRemoteAbsoluteRoot(meta.host, meta.root);
   mkdirSync(mountpoint, { recursive: true });
-  const proc = Bun.spawn({ cmd: mountArgs(meta.host, meta.root, mountpoint), stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn({ cmd: mountArgs(meta.host, absoluteRoot, mountpoint), stdout: "pipe", stderr: "pipe" });
   const [code, stderr] = await Promise.all([proc.exited, readAll(proc.stderr)]);
   if (code !== 0) {
     throw new Error(`sshfs mount failed (${code}): ${stderr.trim()}`);
