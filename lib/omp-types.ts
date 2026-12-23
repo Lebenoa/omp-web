@@ -98,6 +98,8 @@ interface ExtensionRunnerLike {
     description?: string;
   }>;
   getExtensionPaths?(): string[];
+  /** Every extension loaded by the runner, in load order, for UI-surface introspection. */
+  getLoadedExtensions(): readonly unknown[];
   emit?(event: { type: "session_shutdown"; reason: "quit" }): Promise<unknown>;
   setUIContext?(uiContext?: unknown, mode?: "tui" | "rpc" | "json" | "print"): void;
 }

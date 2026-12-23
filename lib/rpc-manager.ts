@@ -400,6 +400,10 @@ export class AgentSessionWrapper {
     return this.inner.sessionId;
   }
 
+  get extensionRunner(): { getLoadedExtensions(): readonly unknown[] } | undefined {
+    return this.inner.extensionRunner;
+  }
+
   get sessionFile(): string {
     return this.inner.sessionFile ?? "";
   }

@@ -5,6 +5,7 @@ import { sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client
 import { useIsMobile } from "@/hooks/useIsMobile";
 import type { PluginPackageInfo, PluginsResponse } from "@/lib/api-types";
 import { useI18n } from "@/hooks/useI18n";
+import { ExtensionSurfaces } from "./ExtensionSurfaces";
 
 type PluginScope = PluginPackageInfo["scope"];
 type PluginAction = "install" | "remove" | "update" | "disable" | "enable";
@@ -1095,6 +1096,18 @@ export function PluginsConfig({
           </button>
         </div>
       </div>
+
+      {(sessionId || data) && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text-muted)" }}>
+            {t("extensionSurfaces.title")}
+          </div>
+          <ExtensionSurfaces
+            key={sessionId ?? "none"}
+            sessionId={sessionId ?? undefined}
+          />
+        </div>
+      )}
     </div>
   );
 }
