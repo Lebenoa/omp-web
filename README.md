@@ -12,7 +12,7 @@
 
 omp-web is the browser workspace for [omp (oh-my-pi)](https://github.com/can1357/oh-my-pi): browse past sessions, run live chats, and configure models, providers, plugins, and skills — from the web, on the same `~/.omp/agent` data your terminal uses. A session started in the CLI continues here, and back again.
 
-It is not a separate agent: omp-web runs omp's own SDK in-process and reads the exact same session files and settings as `omp`.
+It is not a separate agent: omp-web runs omp's own SDK in-process and reads the exact same session files and settings as `omp`. Everything the *agent* does — model routing, thinking, compaction, skills, plugins, fork and branch semantics — is omp's; see [omp.sh](https://omp.sh) for how those work. This README covers the web surface only.
 
 ## Many workspaces, at once (one shared engine)
 
@@ -31,12 +31,14 @@ The terminal is not lost: an embedded PTY pane, configurable send/newline keybin
 
 ## Features
 
-- **Pick work back up** — browse previous omp conversations by project instead of digging through terminal history.
-- **Try directions safely** — continue from an earlier message, or fork a session into an independent route that runs alongside the original.
-- **Route by role** — assign and switch models per scope of work, the same roles omp already uses for subagents, plan mode, and commits.
-- **See session state clearly** — context usage, cost, compaction state, and the active model role from the top bar, per session.
-- **Configure without the terminal** — provider API keys and OAuth logins, model-connection tests, `models.yml` editing, plugin and skill management, MCP server config, extension permission grants with per-action approval prompts, and a password lock for the web server.
-- **Collaborate** — share links with expiry (public read-only page), dense HTML session export, local feedback tickets, operator-published notice banners, and a settings/session archive for moving machines.
+Everything listed here is the web surface. The agent behavior underneath — model routing by role, thinking levels, compaction, subagents, skills, plugins, forks, worktrees — is omp's own; see [omp.sh](https://omp.sh).
+
+- **Pick work back up** — browse previous conversations by project instead of digging through terminal history.
+- **Session archive search** — find a past request by text across all your sessions, jump straight to it.
+- **Chat beside the project** — file tree and previewer (source, PDF, DOCX, XLSX, PPTX, images, audio/video) flanking the live transcript.
+- **Execution visibility** — a live plan, the tool running right now, and silence/loop/failure thresholds in a panel beside the chat.
+- **Configuration panels instead of config files** — provider API keys and OAuth logins, model-connection tests, `models.yml` editing, plugin and skill management, extension permission grants with per-action approval prompts, and a password lock.
+- **Collaborate** — share links with expiry (public read-only page), HTML session export, local feedback tickets, operator notice banners, and a settings/session archive for moving machines.
 - **Different input paths** — voice dictation through the browser's speech API, and QR-code pairing so a phone can command the same server.
 - **Stay current** — an inline update indicator with release notes, and a one-click migration of legacy Claude/Codex/agents-era configs into `.omp/`.
 
@@ -154,25 +156,9 @@ omp-web can invoke a high-privilege agent, and Basic Auth does not encrypt the p
 
 ### Model roles
 
-omp does not have "the" model — it has a model per **scope of work**, and omp-web exposes the same roles the TUI's `/model` selector and `Ctrl+P` cycle use:
+omp assigns a model per **scope of work** (`default`, `smol`, `plan`, `commit`, …) rather than one model per conversation. omp-web surfaces the same roles the TUI uses: the model picker in the chat bar lists them above the flat model list, and **Models → Model roles** assigns a model to each. Both write the same `modelRoles` record the CLI reads, so a choice made in the browser is what your next terminal session starts with.
 
-| Role | What it runs |
-| --- | --- |
-| `default` | ordinary turns |
-| `smol` | cheap, fast subagent and background work |
-| `slow` | deep reasoning on hard problems |
-| `plan` | plan mode |
-| `commit` | commit messages and changelogs |
-| `task` | the model subagents spawn with |
-| `advisor` | the second model that reviews every turn |
-| `vision`, `designer`, `tiny` | image turns, design work, classification |
-
-Two places surface them:
-
-- **The model picker in the chat bar** lists the configured roles above the flat model list. Picking one switches the session onto that role's model *and records the role*, exactly like `/model`, so the transcript and omp's retry fallbacks agree on which role is driving.
-- **Models → Model roles** assigns a model to each role. Writes go to `modelRoles` in `~/.omp/agent/config.yml` (or `.omp/config.yml` with **This project**) — the same record the CLI reads.
-
-Session titles follow the same routing: omp-web asks omp to name a session, and omp resolves that through the `tiny` → `commit` → `smol` chain. The reasoning selector supports **Auto** (omp picks effort per turn), keeps Auto selected across reloads, and shows the resolved effort (e.g. `auto (high)`).
+How roles work, which models exist, and what the fallback chain does is omp's design — see the [omp documentation](https://omp.sh). The reasoning selector here also supports **Auto** (omp picks effort per turn), which stays selected across reloads and shows the resolved effort (e.g. `auto (high)`).
 
 ### HTTP proxy
 
@@ -195,12 +181,12 @@ Loopback requests are never proxied, so a local provider (Ollama, LM Studio, lla
 ### Notes
 
 - **Data directory** — omp-web reads `~/.omp/agent/sessions` by default; set `PI_CODING_AGENT_DIR` to use another omp agent directory.
-- **Provider config** — the Models panel reads and writes `models.yml`; credentials live in omp's `agent.db`, shared with the CLI. A header value that names an environment variable (bare name, no `$`) is substituted at request time.
-- **Custom system prompts** — `SYSTEM.md` / `APPEND_SYSTEM.md` resolve per session cwd, exactly as in the terminal: the project's `.omp/` (or `.claude/`, `.codex/`, `.gemini/`) first, then `~/.omp/agent/`.
-- **Project trust** — opening a repository in a browser tab must not run its code, so omp-web gates a project's `.omp/extensions`, `.omp/hooks`, `.omp/tools` and `.mcp.json` behind an explicit trust decision; skills and rules are data and load either way. See [docs/project-trust.md](./docs/project-trust.md).
+- **Provider config** — the Models panel reads and writes omp's `models.yml`; credentials live in omp's `agent.db`, shared with the CLI. A header value that names an environment variable (bare name, no `$`) is substituted at request time.
+- **Custom system prompts** — `SYSTEM.md` / `APPEND_SYSTEM.md` resolve per session cwd exactly as in the terminal (project first, then `~/.omp/agent/`) — an omp behavior omp-web keeps for browser sessions.
+- **Project trust** — omp-web's own guard: opening a repository in a browser tab must not run its code, so a project's `.omp/extensions`, `.omp/hooks`, `.omp/tools` and `.mcp.json` are gated behind an explicit trust decision; skills and rules are data and load either way. See [docs/project-trust.md](./docs/project-trust.md).
 - **File access** — browsing and preview are scoped to the selected project directory and working directories that appear in sessions.
-- **Worktrees** — see [docs/worktrees.md](./docs/worktrees.md) for when the switcher appears and what branch removal does.
-- **Forks vs in-session branches** — Fork creates a new `.jsonl` file; "Edit from here" creates another branch inside the same session file.
+- **Worktrees** — a sidebar switcher for omp's Git worktrees; see [docs/worktrees.md](./docs/worktrees.md) for when it appears and what branch removal does.
+- **Forks vs in-session branches** — Fork creates a new `.jsonl` file; "Edit from here" creates another branch inside the same session file (omp's semantics, surfaced with a navigator).
 - **Skills** — the installer shells out to `npx skills add --agent claude-code`, writing the `.claude/skills` layout omp discovers by default.
 - **Internationalization** — see [docs/i18n.md](./docs/i18n.md) for adding languages and UI text.
 
