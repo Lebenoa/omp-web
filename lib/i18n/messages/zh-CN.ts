@@ -276,6 +276,7 @@ export const zhCNLocale: LocalePlugin = {
     "permissions.confirmClear": "确认？",
     "terminal.open": "终端",
     "terminal.label": "Shell",
+    "terminal.loading": "正在启动终端…",
 "remotes.title": "远程工作区",
     "remotes.sshHosts": "SSH 主机",
     "remotes.noSshHosts": "无 SSH 主机——在 ~/.ssh/config 中添加一个。",

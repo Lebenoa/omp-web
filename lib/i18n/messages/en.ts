@@ -276,6 +276,7 @@ export const enLocale: LocalePlugin = {
     "permissions.confirmClear": "Confirm?",
     "terminal.open": "Terminal",
     "terminal.label": "Shell",
+    "terminal.loading": "Starting terminal…",
     "remotes.title": "Remote workspaces",
     "remotes.sshHosts": "SSH hosts",
     "remotes.noSshHosts": "No SSH hosts — add one to ~/.ssh/config.",

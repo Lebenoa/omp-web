@@ -1,9 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
-import { Terminal } from "@xterm/xterm";
-import { FitAddon } from "@xterm/addon-fit";
-import "@xterm/xterm/css/xterm.css";
+import { useEffect, useRef, useState } from "react";
+import { FitAddon, init, Terminal } from "ghostty-web";
 import { useI18n } from "@/hooks/useI18n";
 
 interface Props {
@@ -16,16 +14,33 @@ function cssVar(name: string): string {
 }
 
 /**
- * A PTY-backed shell tab. Bun's pty has no winsize ioctl, so the terminal is
- * spawned with the initially fitted geometry (COLUMNS/LINES pinned for bash)
- * and resizes are not forwarded — line-oriented tools wrap correctly, while
- * full-screen TUIs that ioctl for the size degrade.
+ * A PTY-backed shell tab rendered by ghostty-web — Ghostty's own terminal
+ * emulator compiled to WebAssembly (official libghostty-vt wasm, embedded as a
+ * data URL, so there is nothing to serve). Bun's pty has no winsize ioctl, so
+ * the terminal is spawned with the initially fitted geometry and resizes are
+ * not forwarded — line-oriented tools wrap correctly, while full-screen TUIs
+ * that ioctl for the size degrade.
  */
 export function TerminalPane({ cwd, onExit }: Props) {
   const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const onExitRef = useRef(onExit);
   onExitRef.current = onExit;
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    init()
+      .then(() => {
+        if (!cancelled) setReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -120,14 +135,15 @@ export function TerminalPane({ cwd, onExit }: Props) {
         eventSource.addEventListener("message", (e) => {
           term.write(decodeBase64((e as MessageEvent<string>).data));
         });
-        eventSource.addEventListener("error", (e) => {
-          // The server closes the stream after the process exits; a hard
-          // network error reconnects automatically.
-          void e;
+        eventSource.addEventListener("error", () => {
+          // SSE drops on server restart / network glitch; the panel is closed
+          // by the parent when the pty exits cleanly (see settle).
         });
       } catch (error) {
-        term.write(`\r\n[terminal failed to start] ${error instanceof Error ? error.message : String(error)}\r\n`);
-        settle(String(error));
+        if (!disposed) {
+          term.write(`\r\n[terminal failed to start] ${error instanceof Error ? error.message : String(error)}\r\n`);
+        }
+        settle("spawn error");
       }
     })();
 
@@ -135,7 +151,7 @@ export function TerminalPane({ cwd, onExit }: Props) {
       try {
         fitAddon.fit();
       } catch {
-        // hidden tab — skip
+        // container gone
       }
     };
     const resizeObserver = new ResizeObserver(onResize);
@@ -147,18 +163,25 @@ export function TerminalPane({ cwd, onExit }: Props) {
       resizeObserver.disconnect();
       eventSource?.close();
       term.dispose();
-      if (sessionId) {
-        void fetch(`/api/terminal/${encodeURIComponent(sessionId)}`, { method: "DELETE" }).catch(() => {});
-      }
     };
-  }, [cwd]);
+  }, [cwd, ready]);
+
+  if (!ready) {
+    return (
+      <div
+        style={{ width: "100%", height: "100%", display: "flex", alignItems: "center", justifyContent: "center", color: "var(--text-dim)", fontSize: 12, fontFamily: "var(--font-mono)" }}
+      >
+        {t("terminal.loading")}
+      </div>
+    );
+  }
 
   return (
     <div ref={hostRef} style={{ width: "100%", height: "100%", background: "var(--bg)", overflow: "hidden" }} role="terminal" aria-label={t("terminal.label")} />
   );
 }
 
-/** SSE delivers base64 pty bytes; decode them back to raw bytes for xterm. */
+/** SSE delivers base64 pty bytes; decode them back to raw bytes for the terminal. */
 function decodeBase64(text: string): Uint8Array {
   const bin = atob(text);
   const bytes = new Uint8Array(bin.length);
