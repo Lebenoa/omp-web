@@ -329,6 +329,17 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
   const findCurrent = findHits.length > 0 ? findHits[Math.min(findIdx, findHits.length - 1)] : null;
   const jumpEntryId = findCurrent ? findCurrent.entryId : trajectoryJumpEntryId ?? highlightEntryId;
   const trajectory = useMemo(() => deriveModelTrajectory(messages), [messages]);
+  // The lazy window must never cut off the resume notice: a freshly resumed
+  // session's directive sits right before the tail, and hiding it repeats the
+  // "invisible resume" problem. Anchor the window start to the latest
+  // developer entry (cheap: the resumed tail is short) so the most recent
+  // <system-notice> always renders.
+  const lastDirectiveIdx = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "developer") return i;
+    }
+    return -1;
+  }, [messages]);
 
   const openFind = useCallback(() => setFindOpen(true), []);
   const closeFind = useCallback(() => {
@@ -881,14 +892,15 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
                 idx = endIdx;
               }
               const { startIndex, hasMore } = getVisibleRenderWindow(rendered.length, visibleCount);
+              const anchoredStart = lastDirectiveIdx >= 0 ? Math.min(startIndex, lastDirectiveIdx) : startIndex;
               return (
                 <>
-                  {hasMore && (
+                  {hasMore && anchoredStart > 0 && (
                      <div ref={sentinelRef} className="py-3 text-center text-xs text-text-muted">
-                       {t("chat.loadEarlier", { count: startIndex })}
+                       {t("chat.loadEarlier", { count: anchoredStart })}
                     </div>
                   )}
-                  {rendered.slice(startIndex)}
+                  {rendered.slice(anchoredStart)}
                 </>
               );
             })()}
