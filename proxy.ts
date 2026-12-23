@@ -51,8 +51,12 @@ function unauthorizedPage(): string {
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const isApiRequest = pathname === "/api" || pathname.startsWith("/api/");
+  // Public share links must open in any browser: keep the DNS-rebinding host
+  // gate, but skip the cross-site origin check and password auth — the
+  // unguessable token + expiry are the access control.
+  const isShareRoute = /^\/api\/share\/[0-9a-f]{24}$/.test(pathname);
   const isTrustedRequest = isApiRequest
-    ? isApiRequestAllowed(request)
+    ? (isShareRoute ? isApiRequestHostAllowed(request) : isApiRequestAllowed(request))
     : isApiRequestHostAllowed(request);
 
   if (!isTrustedRequest) {
@@ -62,9 +66,9 @@ export function proxy(request: NextRequest) {
     return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
   }
 
-  // Recovery stays reachable while locked out — that is the whole point of it —
-  // but only after the host and cross-site checks above have run.
-  if (pathname === RECOVERY_PAGE || pathname === RECOVERY_API) return NextResponse.next();
+  // Share pages skip authentication like the recovery paths do; the token
+  // check in the route itself is the only authority.
+  if (pathname === RECOVERY_PAGE || pathname === RECOVERY_API || isShareRoute) return NextResponse.next();
 
   const decision = authorizeWebRequest(request.headers.get("authorization"));
 

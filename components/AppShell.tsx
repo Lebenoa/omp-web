@@ -18,6 +18,7 @@ import { BranchNavigator } from "./BranchNavigator";
 import { useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
 import { TerminalPane } from "./TerminalPane";
+import { ShareDialog } from "./ShareDialog";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useVisualViewportHeight } from "@/hooks/useVisualViewportHeight";
@@ -90,6 +91,7 @@ export function AppShell() {
   const [modelsRefreshKey, setModelsRefreshKey] = useState(0);
   const [settingsConfigOpen, setSettingsConfigOpen] = useState(false);
   const [commandCenterOpen, setCommandCenterOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [projectTrust, setProjectTrust] = useState<ProjectTrustStatus | null>(null);
   const [projectTrustDialogOpen, setProjectTrustDialogOpen] = useState(false);
   const [projectTrustBusy, setProjectTrustBusy] = useState(false);
@@ -1215,6 +1217,45 @@ export function AppShell() {
                 </svg>
                  {!isMobile && <span>{translate("history.label")}</span>}
               </button>
+              <button
+                onClick={() => setShareOpen(true)}
+                disabled={!selectedSession}
+                title={selectedSession ? translate("shares.open") : translate("history.unsaved")}
+                aria-label={translate("shares.open")}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 6,
+                  height: "100%",
+                  padding: "0 12px",
+                  background: "none",
+                  border: "none",
+                  borderTop: "2px solid transparent",
+                  borderRight: "1px solid var(--border)",
+                  color: selectedSession ? "var(--text-muted)" : "var(--text-dim)",
+                  cursor: selectedSession ? "pointer" : "not-allowed",
+                  opacity: selectedSession ? 1 : 0.45,
+                  flexShrink: 0,
+                  fontSize: 11,
+                  whiteSpace: "nowrap",
+                  transition: "color 0.1s, background 0.1s, opacity 0.1s",
+                }}
+              >
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ color: selectedSession ? "var(--text-muted)" : "var(--text-dim)", flexShrink: 0 }}>
+                  <circle cx="18" cy="5" r="3" />
+                  <circle cx="6" cy="12" r="3" />
+                  <circle cx="18" cy="19" r="3" />
+                  <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                  <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                </svg>
+                {!isMobile && <span>{translate("shares.open")}</span>}
+              </button>
+              {shareOpen && selectedSession && (
+                <ShareDialog
+                  sessionId={selectedSession.runtimeId ?? selectedSession.id}
+                  onClose={() => setShareOpen(false)}
+                />
+              )}
               {(() => {
                 // 上下文压缩后当前消息可能不再包含 user 消息，需同时参考会话文件的消息总数。
                 const hasMessages = Boolean(
