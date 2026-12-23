@@ -10,6 +10,7 @@ import { useI18n } from "@/hooks/useI18n";
 import { DirectoryPicker } from "./DirectoryPicker";
 import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
 import { OmpWordmark } from "./OmpWordmark";
+import { GitPanel } from "./GitPanel";
 
 declare global {
   interface Window {
@@ -469,6 +470,7 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
   // Worktree switcher state
   const [worktreeState, setWorktreeState] = useState<WorktreeState | null>(null);
   const [wtDropdownOpen, setWtDropdownOpen] = useState(false);
+  const [gitOpen, setGitOpen] = useState(false);
   const [wtNewOpen, setWtNewOpen] = useState(false);
   const [wtNewBranch, setWtNewBranch] = useState("");
   const [wtError, setWtError] = useState<string | null>(null);
@@ -1691,6 +1693,45 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
                   )}
               </AnimatedDropdown>
                           </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setGitOpen(true)}
+                          title={t("sidebar.gitPanelTitle")}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 8,
+                            width: "100%",
+                            minHeight: 34,
+                            padding: "0 10px",
+                            border: "none",
+                            borderTop: "1px solid var(--border)",
+                            background: "transparent",
+                            color: "var(--text-muted)",
+                            cursor: "pointer",
+                            textAlign: "left",
+                            fontSize: 11,
+                          }}
+                        >
+                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <rect x="16" y="16" width="6" height="6" rx="1" />
+                            <rect x="2" y="16" width="6" height="6" rx="1" />
+                            <rect x="9" y="2" width="6" height="6" rx="1" />
+                            <path d="M5 16v-2a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v2" />
+                            <path d="M12 12V8" />
+                          </svg>
+                          <span>{t("sidebar.gitPanelTitle")}</span>
+                        </button>
+                        {gitOpen && worktreeState?.projectRoot && (
+                          <GitPanel
+                            projectRoot={worktreeState.projectRoot}
+                            onOpenWorktree={(path) => {
+                              setSelectedCwd(path);
+                              setGitOpen(false);
+                            }}
+                            onClose={() => setGitOpen(false)}
+                          />
                         )}
                         <button
                           type="button"
