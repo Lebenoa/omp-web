@@ -10,8 +10,15 @@ export async function register(): Promise<void> {
     // sessions a previous process left cut mid-run are picked up at boot,
     // before any browser has to ask. Non-blocking: the server listens while
     // the sweep opens wrappers in the background.
+    console.log("[startup] auto-resume sweep begins");
     void import("@/lib/resume-sweep")
-      .then(({ sweepInterruptedSessions }) => sweepInterruptedSessions())
+      .then(async ({ sweepInterruptedSessions }) => {
+        const result = await sweepInterruptedSessions();
+        console.log(
+          "[startup] auto-resume sweep done:",
+          JSON.stringify({ resumed: result.resumed.length, skipped: result.skipped.length, errors: result.errors.length }),
+        );
+      })
       .catch((error: unknown) => {
         console.error("Startup auto-resume sweep failed:", error);
       });
