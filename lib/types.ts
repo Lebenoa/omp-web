@@ -220,6 +220,18 @@ export type ExtensionUiRequest =
   | {
       type: "extension_ui_request";
       id: string;
+      method: "approve";
+      full: string;
+      compact: string;
+      shellCommand?: string;
+      session?: string;
+      grants?: Array<{ scope: string; always: boolean; label?: string }>;
+      timeout?: number;
+      expiresAt?: number;
+    }
+  | {
+      type: "extension_ui_request";
+      id: string;
       method: "confirm";
       title: string;
       message: string;

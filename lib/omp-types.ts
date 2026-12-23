@@ -113,6 +113,20 @@ type WidgetOptionsLike = {
   placement?: "aboveEditor" | "belowEditor";
 };
 
+export type ExtensionApprovalAnswerLike =
+  | "once"
+  | "session"
+  | "deny"
+  | { grant: string; always: boolean };
+
+export interface ExtensionApprovalPromptLike {
+  full: string;
+  compact: string;
+  shellCommand?: string;
+  session?: string;
+  grants?: ReadonlyArray<{ scope: string; always: boolean; label?: string }>;
+}
+
 export interface ExtensionUiContextLike {
   readonly timeoutStartsOnPresentation?: boolean;
   askDialog?(questions: ExtensionAskDialogQuestion[], opts?: DialogOptionsLike): Promise<ExtensionAskDialogResult | undefined>;
@@ -120,6 +134,7 @@ export interface ExtensionUiContextLike {
   confirm(title: string, message: string, opts?: DialogOptionsLike): Promise<boolean>;
   input(title: string, placeholder?: string, opts?: DialogOptionsLike): Promise<string | undefined>;
   editor(title: string, prefill?: string, opts?: DialogOptionsLike): Promise<string | undefined>;
+  approve?(prompt: ExtensionApprovalPromptLike, opts?: DialogOptionsLike): Promise<ExtensionApprovalAnswerLike>;
   notify(message: string, type?: "info" | "warning" | "error"): void;
   onTerminalInput(): () => void;
   setStatus(key: string, text: string | undefined): void;

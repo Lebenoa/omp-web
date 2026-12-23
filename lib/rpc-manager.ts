@@ -36,7 +36,8 @@ import { getOmpRuntime, getSettingsForCwd } from "./omp-runtime";
 import { PRESET_FULL } from "./tool-presets";
 import { persistExplicitStartupPreferences } from "./startup-preferences";
 import type { SlashCommandInfo } from "./omp-types";
-import type { AgentSessionLike, ExtensionUiContextLike, ToolInfo } from "./omp-types";
+import type { AgentSessionLike, ExtensionApprovalAnswerLike, ExtensionUiContextLike, ToolInfo } from "./omp-types";
+import { parseApprovalAnswer } from "./approval-answers";
 import { GoalModeController } from "./goal-mode";
 import { WebPlanController } from "./plan-mode";
 import { WebLoopController } from "./loop-mode";
@@ -1607,6 +1608,27 @@ export class AgentSessionWrapper {
         { method: "editor", title, ...(prefill !== undefined ? { prefill } : {}), ...(opts?.timeout ? { timeout: opts.timeout } : {}) },
         undefined,
         (response) => "value" in response ? response.value : undefined,
+        opts?.timeout,
+        opts?.signal,
+      ),
+      approve: (prompt, opts) => this.requestExtensionUi(
+        {
+          method: "approve",
+          full: prompt.full,
+          compact: prompt.compact,
+          ...(prompt.shellCommand !== undefined ? { shellCommand: prompt.shellCommand } : {}),
+          ...(prompt.session !== undefined ? { session: prompt.session } : {}),
+          ...(prompt.grants && prompt.grants.length > 0
+            ? { grants: prompt.grants.map((grant) => ({ scope: grant.scope, always: grant.always, ...(grant.label ? { label: grant.label } : {}) })) }
+            : {}),
+          ...(opts?.timeout ? { timeout: opts.timeout } : {}),
+        },
+        // Fail closed: anything but an explicit browser answer is a deny.
+        "deny" as ExtensionApprovalAnswerLike,
+        (response) => {
+          if (!("value" in response)) return "deny" as ExtensionApprovalAnswerLike;
+          return parseApprovalAnswer(response.value);
+        },
         opts?.timeout,
         opts?.signal,
       ),

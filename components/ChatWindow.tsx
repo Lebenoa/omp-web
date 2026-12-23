@@ -1114,7 +1114,7 @@ function NoticeShelf({ notices, floating = false, align = "left" }: { notices: N
 
 type ExtensionDialogRequest = Extract<
   ExtensionUiRequest,
-  { method: "select" | "confirm" | "input" | "editor" | "ask" | "plan_review" }
+  { method: "select" | "confirm" | "input" | "editor" | "ask" | "plan_review" | "approve" }
 >;
 
 function ExtensionDialog({
@@ -1155,6 +1155,85 @@ function ExtensionDialog({
       onRespond(request, { value });
     }
   };
+  if (request.method === "approve") {
+    // A tool-approval prompt: explicit yes/no per call, per session, or an
+    // always-remembered grant where the SDK offered one. Deny is the default.
+    const answer = (value: string) => onRespond(request, { value });
+    const shown = request.full || request.compact;
+    return (
+      <div
+        role="dialog"
+        aria-label={request.compact || t("approval.title")}
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 1000,
+          background: "rgba(0,0,0,0.5)",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") answer("deny");
+        }}
+      >
+        <div
+          style={{
+            width: "min(600px, 100%)",
+            display: "flex",
+            flexDirection: "column",
+            background: "var(--bg-panel)",
+            border: "1px solid var(--border)",
+            borderRadius: 10,
+            boxShadow: "0 18px 50px rgba(0,0,0,0.4)",
+            overflow: "hidden",
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "12px 16px", borderBottom: "1px solid var(--border)" }}>
+            <span style={{ width: 8, height: 8, borderRadius: "50%", background: "#f59e0b", flexShrink: 0 }} />
+            <span style={{ fontWeight: 600, fontSize: 13 }}>{t("approval.title")}</span>
+            <span style={{ fontSize: 11, color: "var(--text-dim)", fontFamily: "var(--font-mono)" }}>{request.compact}</span>
+          </div>
+          <div style={{ padding: 16, fontSize: 13, color: "var(--text-muted)", fontFamily: "var(--font-mono)", whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: 1.6, maxHeight: 320, overflow: "auto" }}>
+            {shown}
+          </div>
+          <div style={{ padding: "0 16px 16px", display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+            <button
+              onClick={() => answer("once")}
+              style={{ padding: "7px 16px", borderRadius: 6, border: "none", background: "var(--accent)", color: "#fff", cursor: "pointer", fontSize: 12 }}
+            >
+              {t("approval.once")}
+            </button>
+            {request.session && (
+              <button
+                onClick={() => answer("session")}
+                style={{ padding: "7px 14px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", cursor: "pointer", fontSize: 12 }}
+              >
+                {request.session}
+              </button>
+            )}
+            {request.grants?.map((grant) => (
+              <button
+                key={`${grant.scope}:${grant.always}`}
+                onClick={() => answer(JSON.stringify({ grant: grant.scope, always: grant.always }))}
+                title={grant.label}
+                style={{ padding: "7px 14px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text-muted)", cursor: "pointer", fontSize: 12 }}
+              >
+                {grant.always ? t("approval.always") : t("approval.remember")}: {grant.label ?? grant.scope}
+              </button>
+            ))}
+            <button
+              onClick={() => answer("deny")}
+              style={{ marginLeft: "auto", padding: "7px 16px", borderRadius: 6, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--danger)", cursor: "pointer", fontSize: 12 }}
+            >
+              {t("approval.deny")}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (request.method === "ask") {
     const canSubmit = request.questions.every((question) =>
       (selectedOptions[question.id]?.length ?? 0) > 0

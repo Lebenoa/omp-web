@@ -132,7 +132,7 @@ function mergeSubagentSnapshots(current: SubagentSnapshot[], incoming: SubagentS
 
 type ExtensionUiDialogRequest = Extract<
   ExtensionUiRequest,
-  { method: "select" | "confirm" | "input" | "editor" | "ask" | "plan_review" }
+  { method: "select" | "confirm" | "input" | "editor" | "ask" | "plan_review" | "approve" }
 >;
 type ExtensionUiCustomRequest = Extract<ExtensionUiRequest, { method: "custom" }>;
 export type NoticeType = "info" | "success" | "warning" | "error";
@@ -1043,6 +1043,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "editor":
       case "ask":
       case "plan_review":
+      case "approve":
         setExtensionDialog(request);
         break;
       case "notify": {
