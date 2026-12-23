@@ -929,6 +929,9 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
   const inputStr = JSON.stringify(block.input, null, 2);
   const isTodoTool = normalizedToolName === "todo" || normalizedToolName.endsWith(".todo") || normalizedToolName.endsWith("_todo");
   const isBashTool = normalizedToolName === "bash" || normalizedToolName.startsWith("bash ") || normalizedToolName.endsWith(".bash") || normalizedToolName.endsWith("_bash");
+  const isAskTool = normalizedToolName === "ask" || normalizedToolName === "ask-question" || normalizedToolName === "ask_question" || normalizedToolName.endsWith(".ask") || normalizedToolName.endsWith("_ask");
+  const isCuaTool = normalizedToolName.includes("computer") || normalizedToolName.includes("cua") || normalizedToolName.includes("screenshot") || normalizedToolName.includes("playwright");
+  const isPlanTool = normalizedToolName === "propose" || normalizedToolName.endsWith(".propose") || normalizedToolName.endsWith("_propose") || normalizedToolName === "plan" || normalizedToolName === "write_plan" || normalizedToolName.endsWith(".plan") || normalizedToolName.endsWith("_plan");
   const resultDiff = result && !result.isError ? getResultDiff(result) : null;
   const todoPhases = isTodoTool ? getTodoPreviewPhases(block, result) : null;
   const diffStats = resultDiff
@@ -993,6 +996,16 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
 
   if (isTodoTool && todoPhases) {
     return <TodoChecklistPreview phases={todoPhases} />;
+  }
+
+  if (isAskTool) {
+    return <AskToolResultCard block={block} result={result} isError={isError} />;
+  }
+  if (isCuaTool) {
+    return <CuaToolResultCard block={block} result={result} isError={isError} duration={duration} />;
+  }
+  if (isPlanTool) {
+    return <PlanToolResultCard block={block} result={result} isError={isError} />;
   }
 
   const hasStructuredPreview = Boolean(todoPhases || resultDiff);
@@ -2105,6 +2118,261 @@ function formatUsage(usage: {
   if (usage.cacheWrite) parts.push(`${usage.cacheWrite.toLocaleString()} cache W`);
   if (usage.cost?.total) parts.push(`$${usage.cost.total.toFixed(4)}`);
   return parts.join(" · ");
+}
+
+function ToolCardHeader({ block, isError, expanded, onToggle, snippet, badge }: {
+  block: ToolCallContent;
+  isError: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  snippet?: string | null;
+  badge?: React.ReactNode;
+}) {
+  return (
+    <button onClick={onToggle} aria-expanded={expanded} style={TOOL_CARD_HEADER_STYLE}>
+      <ToolBlockIcon toolName={block.toolName} isError={isError} />
+      <span style={{ color: isError ? "#f87171" : "#16a34a", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}>
+        {block.toolName}
+      </span>
+      {snippet && (
+        <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", flex: 1, minWidth: 0 }}>
+          {snippet}
+        </span>
+      )}
+      {badge}
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: expanded ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>
+        <polyline points="2 3.5 5 6.5 8 3.5" />
+      </svg>
+    </button>
+  );
+}
+
+function toolResultText(result?: ToolResultMessage): string {
+  if (!result) return "";
+  return getMessageText(result.content).trim();
+}
+
+/** Turns an `ask` form's html into a short plain-text question for headers. */
+function stripHtmlText(html: string): string {
+  const text = html
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<\/p>|<\/li>|<\/div>|<\/h[1-6]>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim();
+  return text;
+}
+
+interface AskAnswerRow { name?: string; question?: string; answer?: string; }
+interface AskNoteRow { question?: string; option?: string; text?: string; unchosen?: boolean; }
+interface AskResultData { answers?: AskAnswerRow[]; notes?: AskNoteRow[]; timedOut?: boolean; }
+
+/** Parses the `ask` tool's persisted JSON result (`{answers, notes, timedOut}`). */
+function parseAskResult(text: string): AskResultData | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  const answers = Array.isArray(parsed.answers)
+    ? parsed.answers.filter((a): a is AskAnswerRow => isRecord(a) && (typeof a.answer === "string" || typeof a.question === "string"))
+    : undefined;
+  const notes = Array.isArray(parsed.notes)
+    ? parsed.notes.filter((n): n is AskNoteRow => isRecord(n) && typeof n.text === "string")
+    : undefined;
+  if (answers === undefined && notes === undefined && parsed.timedOut === undefined) return null;
+  return { answers, notes, timedOut: parsed.timedOut === true };
+}
+
+function AskToolResultCard({ block, result, isError }: {
+  block: ToolCallContent;
+  result?: ToolResultMessage;
+  isError: boolean;
+}) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(true);
+  const html = isRecord(block.input) && typeof block.input.html === "string" ? block.input.html : "";
+  const questionText = html ? stripHtmlText(html) : null;
+  const resultText = toolResultText(result);
+  const parsed = result ? parseAskResult(resultText) : null;
+  const answers = parsed?.answers;
+  const notes = parsed?.notes;
+  const timedOut = parsed?.timedOut === true;
+  const answeredText = resultText && !answers ? resultText : null;
+
+  let badge: React.ReactNode = null;
+  if (!result) {
+    badge = <span className="shell-output-status is-pending" style={{ flexShrink: 0, fontSize: 11 }}>{t("chat.runningCommand")}</span>;
+  } else if (timedOut) {
+    badge = <span style={{ color: "var(--warning)", flexShrink: 0, fontSize: 11 }}>⚠ {t("chat.askAutoSelected")}</span>;
+  }
+
+  return (
+    <div style={{
+      borderRadius: 7,
+      overflow: "hidden",
+      fontSize: 12,
+      border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid rgba(34,197,94,0.25)",
+      background: isError ? "rgba(248,113,113,0.05)" : "rgba(34,197,94,0.04)",
+    }}>
+      <ToolCardHeader
+        block={block}
+        isError={isError}
+        expanded={expanded}
+        onToggle={() => setExpanded((v) => !v)}
+        snippet={questionText ? questionText.slice(0, 160) : (result ? undefined : null)}
+        badge={badge}
+      />
+      {expanded && (
+        <div style={{ borderTop: "1px solid rgba(34,197,94,0.15)", background: "var(--bg-subtle)", padding: "8px 10px" }}>
+          {questionText && <div style={{ color: "var(--text-muted)", fontSize: 12, lineHeight: 1.5, marginBottom: answers ? 8 : 0 }}>{questionText}</div>}
+          {(answers?.length ?? 0) > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              {answers?.map((a, i) => (
+                <div key={a.name ?? i}>
+                  <div style={{ color: "var(--text-dim)", fontSize: 11 }}>{a.question || a.name || "—"}</div>
+                  <div style={{ color: "var(--text)", fontSize: 12, fontFamily: "var(--font-mono)", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{a.answer ?? "—"}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {(notes?.length ?? 0) > 0 && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 4, marginTop: 8 }}>
+              {notes?.map((n, i) => (
+                <div key={i} style={{ color: "var(--text-dim)", fontSize: 11, lineHeight: 1.45 }}>
+                  <span style={{ color: "var(--accent)" }}>✎</span>{" "}
+                  {[n.option, n.question].filter(Boolean).join(" · ")}{n.unchosen ? " (unchosen)" : ""}: {n.text}
+                </div>
+              ))}
+            </div>
+          )}
+          {answeredText && (
+            <pre style={{ margin: 0, color: "var(--text)", fontFamily: "var(--font-mono)", fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{answeredText}</pre>
+          )}
+          {!result && <div style={{ color: "var(--text-dim)", fontSize: 12 }}>{t("chat.agentQuestion")}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CuaToolResultCard({ block, result, isError, duration }: {
+  block: ToolCallContent;
+  result?: ToolResultMessage;
+  isError: boolean;
+  duration?: number;
+}) {
+  const { t } = useI18n();
+  const images = result ? getMessageImages(result.content) : [];
+  const resultText = toolResultText(result);
+  const [expanded, setExpanded] = useState(images.length > 0);
+  const firstLine = resultText.split(/\r?\n/)[0] ?? "";
+  const snippet = firstLine || (images.length > 0 ? `${images.length} screenshot${images.length > 1 ? "s" : ""}` : null);
+
+  return (
+    <div style={{
+      borderRadius: 7,
+      overflow: "hidden",
+      fontSize: 12,
+      border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid rgba(34,197,94,0.25)",
+      background: isError ? "rgba(248,113,113,0.05)" : "rgba(34,197,94,0.04)",
+    }}>
+      <ToolCardHeader
+        block={block}
+        isError={isError}
+        expanded={expanded}
+        onToggle={() => setExpanded((v) => !v)}
+        snippet={snippet}
+        badge={duration !== undefined ? <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{duration}s</span> : null}
+      />
+      {expanded && (
+        <div style={{ borderTop: "1px solid rgba(34,197,94,0.15)", background: "var(--bg-subtle)", padding: "8px 10px" }}>
+          {images.map((img, i) => {
+            const src = imageSource(img);
+            return src ? (
+              // eslint-disable-next-line @next/next/no-img-element -- screenshot bytes are already in the transcript; next/image would re-encode a data URL
+              <img
+                key={i}
+                src={src}
+                alt={`${block.toolName} screenshot ${i + 1}`}
+                style={{ display: "block", maxWidth: "100%", maxHeight: 320, borderRadius: 6, marginBottom: images.length > 1 ? 6 : 0 }}
+              />
+            ) : null;
+          })}
+          {resultText && (
+            <pre style={{ margin: images.length > 0 ? "8px 0 0" : 0, color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: 360, overflow: "auto" }}>{resultText}</pre>
+          )}
+          {!result && <div className="shell-output-status is-pending" style={{ fontSize: 11 }}>{t("chat.runningCommand")}</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlanToolResultCard({ block, result, isError }: {
+  block: ToolCallContent;
+  result?: ToolResultMessage;
+  isError: boolean;
+}) {
+  const { t } = useI18n();
+  const [expanded, setExpanded] = useState(true);
+  const title = isRecord(block.input) && typeof block.input.title === "string"
+    ? block.input.title
+    : (isRecord(block.input) && typeof block.input.plan === "string" ? block.input.plan.slice(0, 160) : null);
+  const resultText = toolResultText(result);
+  let status: "proposed" | "approved" | "rejected" = "proposed";
+  if (result) {
+    let parsed: unknown = null;
+    try { parsed = JSON.parse(resultText); } catch { /* plain text verdict */ }
+    const approved = isRecord(parsed) ? parsed.approved : undefined;
+    if (approved === true) status = "approved";
+    else if (approved === false) status = "rejected";
+    else if (/approved|accepted|confirmed/i.test(resultText)) status = "approved";
+    else if (/rejected|declined|denied|refused/i.test(resultText)) status = "rejected";
+  }
+  const statusLabel = status === "approved" ? t("chat.planApproved") : status === "rejected" ? t("chat.planRejected") : t("chat.planProposed");
+  const statusColor = status === "approved" ? "var(--success)" : status === "rejected" ? "var(--danger)" : "var(--warning)";
+  const badge = (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 5, flexShrink: 0, fontSize: 11, color: statusColor }}>
+      <span style={{ width: 7, height: 7, borderRadius: "50%", background: statusColor }} />
+      {statusLabel}
+    </span>
+  );
+  const snippet = title ? (status === "proposed" ? title : undefined) : undefined;
+
+  return (
+    <div style={{
+      borderRadius: 7,
+      overflow: "hidden",
+      fontSize: 12,
+      border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid rgba(34,197,94,0.25)",
+      background: isError ? "rgba(248,113,113,0.05)" : "rgba(34,197,94,0.04)",
+    }}>
+      <ToolCardHeader
+        block={block}
+        isError={isError}
+        expanded={expanded}
+        onToggle={() => setExpanded((v) => !v)}
+        snippet={snippet}
+        badge={badge}
+      />
+      {expanded && (
+        <div style={{ borderTop: "1px solid rgba(34,197,94,0.15)", background: "var(--bg-subtle)", padding: "8px 10px" }}>
+          {title && <div style={{ color: "var(--text)", fontSize: 12.5, fontWeight: 600, marginBottom: 6 }}>{title}</div>}
+          {resultText && (
+            <pre style={{ margin: 0, color: "var(--text-muted)", fontFamily: "var(--font-mono)", fontSize: 12, whiteSpace: "pre-wrap", wordBreak: "break-word", maxHeight: 360, overflow: "auto" }}>{resultText}</pre>
+          )}
+          {!result && <div className="shell-output-status is-pending" style={{ fontSize: 11 }}>{t("chat.runningCommand")}</div>}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function BashExecutionView({ message, sessionId }: { message: BashExecutionMessage; sessionId?: string }) {

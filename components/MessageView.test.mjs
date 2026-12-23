@@ -243,3 +243,124 @@ test("resolveThinkingSummary picks the last non-empty thinking line", () => {
   );
   assert.equal(resolveThinkingSummary("  trailing  \n"), "trailing");
 });
+
+function renderToolCall({ toolName, input, resultContent, isError }) {
+  const content = [
+    { type: "toolCall", toolCallId: "tool-1", toolName, input },
+    { type: "text", text: "done" },
+  ];
+  const toolResults = new Map();
+  if (resultContent !== undefined) {
+    toolResults.set("tool-1", {
+      role: "toolResult",
+      toolCallId: "tool-1",
+      isError: isError ?? false,
+      content: Array.isArray(resultContent) ? resultContent : [{ type: "text", text: resultContent }],
+    });
+  }
+  return renderToStaticMarkup(
+    React.createElement(
+      I18nProvider,
+      null,
+      React.createElement(MessageView, {
+        message: { role: "assistant", provider: "openai", model: "gpt-test", content },
+        toolResults,
+      }),
+    ),
+  );
+}
+
+test("renders an answered ask tool as questions with their answers", () => {
+  const html = renderToolCall({
+    toolName: "ask",
+    input: { html: "<form><fieldset><legend>Pick a store</legend><p>Which store should the data live in?</p></fieldset></form>" },
+    resultContent: JSON.stringify({
+      answers: [{ name: "store", question: "Pick a store", answer: "sqlite" }],
+      notes: [],
+    }),
+  });
+
+  assert.match(html, />ask<\/span>/);
+  assert.match(html, /Pick a store/);
+  assert.match(html, /sqlite/);
+  assert.doesNotMatch(html, /Auto-selected/);
+});
+
+test("flags an ask tool result that auto-selected after timeout", () => {
+  const html = renderToolCall({
+    toolName: "ask",
+    input: { html: "<form><label>Language <input name=\"lang\"></label></form>" },
+    resultContent: JSON.stringify({
+      answers: [{ name: "lang", question: "Language", answer: "en" }],
+      timedOut: true,
+    }),
+  });
+
+  assert.match(html, /Auto-selected after timeout/);
+});
+
+test("shows unchosen option notes in an ask result", () => {
+  const html = renderToolCall({
+    toolName: "ask",
+    input: { html: "<form><p>Pick a stack</p></form>" },
+    resultContent: JSON.stringify({
+      answers: [{ name: "stack", question: "Pick a stack", answer: "bun" }],
+      notes: [{ question: "Pick a stack", option: "node", text: "needs cold start", unchosen: true }],
+    }),
+  });
+
+  assert.match(html, /✎/);
+  assert.match(html, /needs cold start/);
+  assert.match(html, /unchosen/);
+});
+
+test("renders screenshots from a computer-use tool result as images", () => {
+  const html = renderToolCall({
+    toolName: "computer_screenshot",
+    input: { bounds: "fullscreen" },
+    resultContent: [
+      { type: "text", text: "viewport captured" },
+      { type: "image", source: { type: "base64", media_type: "image/png", data: "iVBORw0KGgoAAAANSUhEUg==" } },
+    ],
+  });
+
+  assert.match(html, />computer_screenshot<\/span>/);
+  assert.match(html, /viewport captured/);
+  assert.match(html, /<img/);
+  assert.match(html, /data:image\/png;base64,iVBORw0KGgo/);
+});
+
+test("shows a proposed plan with its status when approved", () => {
+  const html = renderToolCall({
+    toolName: "propose",
+    input: { title: "Refactor the sidebar" },
+    resultContent: JSON.stringify({ approved: true }),
+  });
+
+  assert.match(html, />propose<\/span>/);
+  assert.match(html, /Refactor the sidebar/);
+  assert.match(html, /Approved/);
+  assert.doesNotMatch(html, /Rejected/);
+});
+
+test("shows a rejected plan with its status", () => {
+  const html = renderToolCall({
+    toolName: "propose",
+    input: { title: "Rewrite in Rust" },
+    resultContent: JSON.stringify({ approved: false }),
+  });
+
+  assert.match(html, /Rewrite in Rust/);
+  assert.match(html, /Rejected/);
+  assert.doesNotMatch(html, /Approved/);
+});
+
+test("marks a pending ask tool as waiting instead of rendering answers", () => {
+  const html = renderToolCall({
+    toolName: "ask",
+    input: { html: "<form><legend>Deploy now?</legend></form>" },
+  });
+
+  assert.match(html, /Deploy now\?/);
+  assert.match(html, /Agent needs your input/);
+});
