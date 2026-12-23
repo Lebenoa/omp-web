@@ -1049,6 +1049,12 @@ export class AgentSessionWrapper {
         // Fire and forget — events come via subscribe
         this.promptRunning = true;
         notifyRunningChange();
+        if (resumeInstead) {
+          // Resume writes no user message to the session file, so the browser
+          // would drop the user's `.` / `c` bubble on the reload after the run.
+          // Announce the resume so it can show a synthesized "Continue" row.
+          this.emit({ type: "continue_shortcut", text: message } as unknown as AgentEvent);
+        }
         const run = resumeInstead
           ? this.inner.resume()
           : this.inner.prompt(message, {

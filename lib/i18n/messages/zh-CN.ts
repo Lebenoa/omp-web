@@ -239,6 +239,7 @@ export const zhCNLocale: LocalePlugin = {
     "chat.confirm": "确认",
     "chat.submit": "提交",
     "chat.agentQuestion": "代理需要你的输入",
+    "chat.continueMessage": "继续",
     "chat.agentQuestionHint": "选择一个选项，或提供自定义回复。",
     "chat.recommended": "推荐",
     "chat.selectedLabel": "已选择",
