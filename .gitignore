@@ -16,6 +16,7 @@
 # next.js
 /.next/
 /.next-prod/
+/.next-staging/
 /out/
 
 # production

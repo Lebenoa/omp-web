@@ -605,6 +605,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
 
       {extensionDialog && (
         <ExtensionDialog
+          key={extensionDialog.id}
           request={extensionDialog}
           onRespond={respondToExtensionUi}
         />
@@ -1132,8 +1133,13 @@ function ExtensionDialog({
   const [selectedOptions, setSelectedOptions] = useState<Record<string, number[]>>({});
   const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
   const [planFeedback, setPlanFeedback] = useState("");
-
+  // Seed the dialog exactly once per request id. A re-delivered event for the
+  // same id (SSE replay, reconnect) must not wipe the user's picks mid-answer —
+  // that reset showed up as the dialog flashing and un-checking options.
+  const seededIdRef = useRef<string | null>(null);
   useEffect(() => {
+    if (seededIdRef.current === request.id) return;
+    seededIdRef.current = request.id;
     setValue(request.method === "editor" ? request.prefill ?? "" : "");
     setPlanFeedback("");
     setCustomAnswers({});
@@ -1431,10 +1437,34 @@ function ExtensionDialog({
                                 {t("chat.recommended")}
                               </span>
                             )}
+                            {checked && (
+                              <span aria-hidden="true" style={{ color: "var(--success)", fontSize: 9, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}>
+                                ✓ {t("chat.selectedLabel")}
+                              </span>
+                            )}
                           </button>
                         );
                       })}
                     </div>
+                    {question.multi && (
+                      <div
+                        aria-live="polite"
+                        style={{
+                          marginTop: 8,
+                          padding: "6px 9px",
+                          borderRadius: 6,
+                          fontSize: 11,
+                          lineHeight: 1.4,
+                          background: selected.length > 0 ? "color-mix(in srgb, var(--accent) 8%, var(--bg))" : "var(--bg-subtle)",
+                          color: selected.length > 0 ? "var(--accent)" : "var(--text-dim)",
+                          border: `1px solid ${selected.length > 0 ? "color-mix(in srgb, var(--accent) 30%, var(--border))" : "var(--border)"}`,
+                        }}
+                      >
+                        {selected.length > 0
+                          ? `${selected.length} ${t("chat.askSelectedSuffix")} · ${selected.map((index) => question.options[index]?.label).filter(Boolean).join(" / ")}`
+                          : t("chat.askNoSelection")}
+                      </div>
+                    )}
                     <input
                       value={customAnswers[question.id] ?? ""}
                       onChange={(event) => setCustomAnswers((current) => ({ ...current, [question.id]: event.target.value }))}
@@ -1464,6 +1494,11 @@ function ExtensionDialog({
           </div>
 
           <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 8, padding: "10px 16px", borderTop: "1px solid var(--border)", background: "var(--bg-panel)" }}>
+            {!canSubmit && (
+              <span style={{ alignSelf: "center", marginRight: "auto", color: "var(--text-dim)", fontSize: 11 }}>
+                {t("chat.askSelectRequired")}
+              </span>
+            )}
             <button
               type="button"
               onClick={() => onRespond(request, { cancelled: true })}
