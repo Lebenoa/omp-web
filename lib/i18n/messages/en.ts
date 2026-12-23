@@ -333,6 +333,8 @@ export const enLocale: LocalePlugin = {
     "approval.deny": "Deny",
     "approval.always": "Always",
     "approval.remember": "Remember",
+    "voice.start": "Start dictation",
+    "voice.stop": "Stop dictation",
     "chat.refinePlan": "Continue planning",
     "chat.approvePlan": "Approve and implement",
     "chat.extensionInput": "Extension terminal input",

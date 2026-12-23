@@ -333,6 +333,8 @@ export const zhCNLocale: LocalePlugin = {
     "approval.deny": "拒绝",
     "approval.always": "总是允许",
     "approval.remember": "记住",
+    "voice.start": "开始语音输入",
+    "voice.stop": "停止语音输入",
     "chat.refinePlan": "继续规划",
     "chat.approvePlan": "批准并实施",
     "chat.extensionInput": "扩展终端输入",

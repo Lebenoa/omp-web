@@ -31,6 +31,7 @@ import { usePopupPlacement } from "@/hooks/usePopupPlacement";
 import { computePopupPlacement, preferredPopupHeight, POPUP_GAP_PX, type PopupSide } from "@/lib/popup-placement";
 import { useI18n } from "@/hooks/useI18n";
 import { PRESET_DEFAULT, PRESET_FULL } from "@/lib/tool-presets";
+import { VoiceInputButton } from "./VoiceInputButton";
 
 export interface AttachedImage {
   data: string;   // base64, no prefix
@@ -469,7 +470,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   cwd,
   contextUsage,
 }: Props, ref) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const isMobile = useIsMobile();
   const sendKeybinding = useSendKeybinding();
   const [value, setValue] = useState(() => (draftKey ? getDraft(draftKey)?.value ?? "" : ""));
@@ -2183,8 +2184,13 @@ const serverResultInUse = needsServerSearch
               )}
             </div>
           ) : (
-            <button
-              onClick={handleSend}
+            <div style={{ display: "flex", alignItems: "flex-end", gap: 4, flexShrink: 0 }}>
+              <VoiceInputButton
+                language={locale === "zh-CN" ? "zh-CN" : "en-US"}
+                onTranscript={(text) => setValue(text)}
+              />
+              <button
+                onClick={handleSend}
               disabled={!value.trim() && !attachedImages.length}
               style={{
                 flexShrink: 0,
@@ -2209,6 +2215,7 @@ const serverResultInUse = needsServerSearch
               </svg>
               {t("chat.send")}
             </button>
+            </div>
           )}
           </div>
         </div>
