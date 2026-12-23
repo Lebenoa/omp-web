@@ -783,7 +783,7 @@ function BlockView({ block, toolResults, isStreaming, streamingDuration, toolCal
     const tc = block as ToolCallContent;
     const result = toolResults?.get(tc.toolCallId);
     const duration = toolCallDurations?.get(tc.toolCallId);
-    return <ToolCallBlock block={tc} result={result} duration={duration} />;
+    return <ToolCallBlock block={tc} result={result} duration={duration} isStreaming={isStreaming} />;
   }
   return null;
 }
@@ -918,7 +918,11 @@ function ThinkingBlock({ block, isStreaming, duration, sessionId, entryId, block
 }
 
 
-function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number }) {
+function hasEmptyInputStreaming(isStreaming: boolean | undefined, block: ToolCallContent): boolean {
+  return isStreaming === true && Object.keys(block.input ?? {}).length === 0;
+}
+
+function ToolCallBlock({ block, result, duration, isStreaming }: { block: ToolCallContent; result?: ToolResultMessage; duration?: number; isStreaming?: boolean }) {
   const normalizedToolName = block.toolName.toLowerCase();
   const isEditTool = normalizedToolName === "edit" ||
     normalizedToolName.startsWith("edit_") ||
@@ -1071,7 +1075,12 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
         <PairedResult text={resultText ?? ""} isEmpty={resultIsEmpty} isError />
       )}
 
-      {!collapsed && !hasStructuredPreview && (
+      {!collapsed && !hasStructuredPreview && (hasEmptyInputStreaming(isStreaming, block) ? (
+        <div style={{ padding: "8px 10px", color: "var(--text-dim)", fontSize: 12, lineHeight: 1.5 }}>
+          <span className="shell-output-status is-pending">…</span>{" "}
+          <span style={{ fontFamily: "var(--font-mono)" }}>streaming arguments</span>
+        </div>
+      ) : (
         <pre
           style={{
             margin: 0,
@@ -1088,7 +1097,7 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
         >
           {inputStr}
         </pre>
-      )}
+      ))}
 
       {!collapsed && result && !hasStructuredPreview && !isError && (
         <PairedResult
