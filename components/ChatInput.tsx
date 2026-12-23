@@ -94,6 +94,8 @@ interface Props {
   /** Session working directory — enables the @ file autocomplete menu */
   cwd?: string | null;
   contextUsage?: ContextUsage | null;
+  /** Live session id — enables the post-turn next-prompt prediction (TUI parity). */
+  sessionId?: string | null;
 }
 
 export interface ChatInputHandle {
@@ -123,6 +125,22 @@ function popupOffset(side: PopupSide): React.CSSProperties {
   return side === "above"
     ? { bottom: `calc(100% + ${POPUP_GAP_PX}px)` }
     : { top: `calc(100% + ${POPUP_GAP_PX}px)` };
+}
+
+/**
+ * The prose word ending at the caret, shaped for the n-gram engine — a light
+ * port of the TUI's `wordCompletionQuery` (single-line prose, no sigils).
+ * Returns `null` where no ghost text applies: no word, or the word follows a
+ * mention/command/path sigil.
+ */
+function wordQueryAt(text: string, caret: number): { before: string; prefix: string } | null {
+  const head = text.slice(0, caret);
+  const match = /([A-Za-z0-9_'-]+)$/.exec(head);
+  if (!match) return null;
+  const start = caret - match[1].length;
+  const previous = head[start - 1] ?? "";
+  if (/[@#$/"\\:=]/.test(previous)) return null;
+  return { before: text.slice(Math.max(0, start - 512), start), prefix: match[1] };
 }
 
 const MODEL_FILTER_THRESHOLD = 8;
@@ -469,6 +487,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   draftKey,
   cwd,
   contextUsage,
+  sessionId,
 }: Props, ref) {
   const { t, locale } = useI18n();
   const isMobile = useIsMobile();
@@ -539,6 +558,141 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const pendingImageCountRef = useRef(0);
   valueRef.current = value;
   attachedImagesRef.current = attachedImages;
+
+  // ── TUI-parity ghost text: post-turn next-prompt prediction + word completion ──
+  const [prediction, setPrediction] = useState<{ choices: string[]; index: number } | null>(null);
+  const [wordGhost, setWordGhost] = useState<string | null>(null);
+  const [caretAtEnd, setCaretAtEnd] = useState(true);
+  const caretAtEndRef = useRef(true);
+  const predictionFiredRef = useRef(false);
+  const wordTimerRef = useRef<number | null>(null);
+  const ghostOverlayRef = useRef<HTMLDivElement>(null);
+
+  /** Retire the ghost text when the draft or the message it answered changes. */
+  const clearGhost = useCallback(() => {
+    if (wordTimerRef.current) {
+      window.clearTimeout(wordTimerRef.current);
+      wordTimerRef.current = null;
+    }
+    setWordGhost(null);
+  }, []);
+
+  // Schedule a word-completion request for the word at the caret (debounced;
+  // retired by any caret move, edit, composition or open popup).
+  const scheduleWordCompletion = useCallback((text: string, caret: number) => {
+    if (wordTimerRef.current) {
+      window.clearTimeout(wordTimerRef.current);
+      wordTimerRef.current = null;
+    }
+    if (isComposingRef.current || atMenuOpen || slashMenuOpen || caret !== text.length) {
+      setWordGhost(null);
+      return;
+    }
+    const query = wordQueryAt(text, caret);
+    if (!query) {
+      setWordGhost(null);
+      return;
+    }
+    const startedValue = text;
+    wordTimerRef.current = window.setTimeout(() => {
+      fetch("/api/composer/word-complete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ before: query.before, prefix: query.prefix, cwd }),
+      })
+        .then((res) => res.json().catch(() => ({ suggestion: null })))
+        .then((data: { suggestion?: unknown }) => {
+          wordTimerRef.current = null;
+          const suggestion = typeof data.suggestion === "string" && data.suggestion ? data.suggestion : null;
+          if (suggestion && valueRef.current === startedValue && caretAtEndRef.current) {
+            setWordGhost(suggestion);
+          } else {
+            setWordGhost(null);
+          }
+        })
+        .catch(() => {
+          wordTimerRef.current = null;
+          setWordGhost(null);
+        });
+    }, 150);
+  }, [atMenuOpen, slashMenuOpen, cwd]);
+
+  /** The ghost suffix rendered at the end of the draft: a prediction's rest or the word completion. */
+  const ghostSuffix = prediction && prediction.choices[prediction.index].startsWith(value)
+    ? prediction.choices[prediction.index].slice(value.length)
+    : wordGhost;
+  const ghostVisible = Boolean(ghostSuffix) && caretAtEnd && !isComposingRef.current && !atMenuOpen && !slashMenuOpen && !editingLabel;
+
+  /** Insert the shown ghost text: Tab fills the rest (prediction) or suffix+space (word), Right just the rest. */
+  const acceptGhost = useCallback((key: "tab" | "right") => {
+    const ta = textareaRef.current;
+    if (prediction) {
+      const choice = prediction.choices[prediction.index];
+      valueRef.current = choice;
+      setValue(choice);
+      if (key === "tab" && prediction.choices.length > 1) {
+        // TUI parity: after inserting one, Tab picks the next alternative.
+        setPrediction({ choices: prediction.choices, index: (prediction.index + 1) % prediction.choices.length });
+      } else {
+        setPrediction(null);
+      }
+      if (ta) ta.setSelectionRange(choice.length, choice.length);
+      return;
+    }
+    if (wordGhost) {
+      const suffix = key === "tab" ? `${wordGhost} ` : wordGhost;
+      const next = `${value}${suffix}`;
+      valueRef.current = next;
+      setValue(next);
+      setWordGhost(null);
+      if (ta) ta.setSelectionRange(next.length, next.length);
+    }
+  }, [prediction, wordGhost, value]);
+
+  // Post-turn next-prompt prediction (TUI parity): when the session settles
+  // and the composer is empty, ask once and show the reply as ghost text —
+  // Tab/ArrowRight fills the draft without sending.
+  useEffect(() => {
+    if (isStreaming || isCompacting) {
+      predictionFiredRef.current = false;
+      setPrediction(null);
+      return;
+    }
+    if (!sessionId || editingLabel || value.trim() !== "" || predictionFiredRef.current) return;
+    predictionFiredRef.current = true;
+    const timer = window.setTimeout(() => {
+      fetch("/api/composer/predict", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId }),
+      })
+        .then((res) => res.json().catch(() => ({ choices: [] as unknown[] })))
+        .then((data: { choices?: unknown }) => {
+          const choices = Array.isArray(data.choices)
+            ? data.choices.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
+            : [];
+          if (choices.length && caretAtEndRef.current) setPrediction({ choices, index: 0 });
+        })
+        .catch(() => {});
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [isStreaming, isCompacting, sessionId, editingLabel, value]);
+
+  // Keep the ghost overlay scrolled with the textarea.
+  const syncGhostScroll = useCallback(() => {
+    const overlay = ghostOverlayRef.current;
+    const ta = textareaRef.current;
+    if (overlay && ta) {
+      overlay.scrollTop = ta.scrollTop;
+      overlay.scrollLeft = ta.scrollLeft;
+    }
+  }, []);
+  useEffect(() => {
+    if (ghostVisible) syncGhostScroll();
+  }, [ghostSuffix, ghostVisible, syncGhostScroll]);
+
+  // Retire the in-flight word-completion request with the component.
+  useEffect(() => () => clearGhost(), [clearGhost]);
 
   useImperativeHandle(ref, () => ({
     insertIfEmpty(text: string) {
@@ -1206,6 +1360,35 @@ const serverResultInUse = needsServerSearch
         return;
       }
 
+      // Ghost-text bookkeeping: track caret-at-end; any move away retires the word ghost.
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Home" || e.key === "End") {
+        const ta = textareaRef.current;
+        if (ta) {
+          const end = (ta.selectionStart ?? value.length) === ta.value.length;
+          caretAtEndRef.current = end;
+          setCaretAtEnd(end);
+          if (!end) setWordGhost(null);
+        }
+      }
+
+      // Ghost-text accept (TUI parity): Tab fills the prediction/word rest,
+      // ArrowRight just the rest. Popup menus win first.
+      if (!isComposing && !slashMenuOpen && !atMenuOpen && !historyMenuOpen) {
+        if (e.key === "Tab" && ghostSuffix) {
+          e.preventDefault();
+          acceptGhost("tab");
+          return;
+        }
+        if (e.key === "ArrowRight" && ghostSuffix) {
+          const ta = textareaRef.current;
+          if (ta && (ta.selectionStart ?? ta.value.length) === ta.value.length) {
+            e.preventDefault();
+            acceptGhost("right");
+            return;
+          }
+        }
+      }
+
       if (historyMenuOpen && !isComposing) {
         if (e.key === "ArrowDown") {
           e.preventDefault();
@@ -1315,7 +1498,7 @@ const serverResultInUse = needsServerSearch
         }
       }
     },
-    [isStreaming, onSteer, onFollowUp, onAbort, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyMentionCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, sendKeybinding]
+    [isStreaming, onSteer, onFollowUp, onAbort, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyMentionCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value, sendKeybinding, ghostSuffix, acceptGhost]
   );
 
   const handleInput = useCallback(() => {
@@ -2069,6 +2252,7 @@ const serverResultInUse = needsServerSearch
           })()}
           <div
             style={{
+              position: "relative",
               minWidth: 0,
               display: "flex",
               gap: 8,
@@ -2087,18 +2271,29 @@ const serverResultInUse = needsServerSearch
             ref={textareaRef}
             value={value}
             onChange={(e) => {
-              valueRef.current = e.target.value;
-              setValue(e.target.value);
+              const text = e.target.value;
+              valueRef.current = text;
+              setValue(text);
+              const end = (e.target.selectionStart ?? text.length) === text.length;
+              caretAtEndRef.current = end;
+              setCaretAtEnd(end);
               setHistoryMenuOpen(false);
-              updateAtQuery(e.target.value, e.target.selectionStart);
+              updateAtQuery(text, e.target.selectionStart);
+              scheduleWordCompletion(text, e.target.selectionStart ?? text.length);
+              if (prediction) setPrediction(null);
             }}
             onSelect={(e) => {
               const el = e.currentTarget;
+              const end = (el.selectionStart ?? el.value.length) === el.value.length;
+              caretAtEndRef.current = end;
+              setCaretAtEnd(end);
+              if (!end) setWordGhost(null);
               updateAtQuery(el.value, el.selectionStart);
             }}
             onKeyDown={handleKeyDown}
             onCompositionStart={() => {
               isComposingRef.current = true;
+              setWordGhost(null);
             }}
             onCompositionEnd={(e) => {
               isComposingRef.current = false;
@@ -2108,6 +2303,7 @@ const serverResultInUse = needsServerSearch
             }}
             onInput={handleInput}
             onPaste={handlePaste}
+            onScroll={syncGhostScroll}
             placeholder={
               isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
@@ -2123,7 +2319,11 @@ const serverResultInUse = needsServerSearch
               border: "none",
               outline: "none",
               resize: "none",
+              // While a ghost is shown, the overlay paints the draft so the
+              // textarea only supplies the caret and selection (TUI parity).
               color: "var(--text)",
+              WebkitTextFillColor: ghostVisible ? "transparent" : "var(--text)",
+              caretColor: "var(--text)",
               fontSize: 14,
               lineHeight: 1.6,
               fontFamily: "inherit",
@@ -2132,6 +2332,28 @@ const serverResultInUse = needsServerSearch
               overflow: "auto",
             }}
           />
+
+          {ghostVisible && (
+            <div
+              aria-hidden="true"
+              ref={ghostOverlayRef}
+              style={{
+                position: "absolute",
+                inset: 0,
+                padding: "10px 10px 10px 14px",
+                fontSize: 14,
+                lineHeight: 1.6,
+                fontFamily: "inherit",
+                overflow: "hidden",
+                pointerEvents: "none",
+                whiteSpace: "pre-wrap",
+                wordBreak: "break-word",
+              }}
+            >
+              {value}
+              <span style={{ color: "var(--text-dim)", opacity: 0.75 }}>{ghostSuffix}</span>
+            </div>
+          )}
 
           {isStreaming ? (
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, alignSelf: "flex-end" }}>

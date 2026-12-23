@@ -10,6 +10,7 @@ import type {
 export type { AgentSessionEvent };
 import type { GoalModeState } from "@oh-my-pi/pi-coding-agent/goals/state";
 import type { Goal } from "@oh-my-pi/pi-coding-agent/tools/details/goal";
+import type { EphemeralTurnOptions, EphemeralTurnResult } from "@oh-my-pi/pi-coding-agent/session/agent-session-types";
 import type { ExtensionAskDialogQuestion, ExtensionAskDialogResult } from "./types";
 
 
@@ -232,6 +233,11 @@ export interface AgentSessionLike {
   getLastAssistantText(): string | undefined;
   setAutoCompactionEnabled(enabled: boolean): void;
   setAutoRetryEnabled(enabled: boolean): void;
+  /**
+   * Run a side turn against the session's model without touching its
+   * transcript (TUI `/btw` and the composer's next-prompt prediction).
+   */
+  runEphemeralTurn(args: EphemeralTurnOptions): Promise<EphemeralTurnResult>;
   steer(text: string, images?: Array<{ type: "image"; data: string; mimeType: string }>): Promise<void>;
   followUp(text: string, images?: Array<{ type: "image"; data: string; mimeType: string }>): Promise<void>;
   readonly queuedMessageCount: number;
