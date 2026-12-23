@@ -929,7 +929,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
               <MessageView message={streamState.streamingMessage as AgentMessage} isStreaming modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} />
             )}
 
-            {streamingTool && !streamState.streamingMessage && !pendingBash && (
+            {streamingTool && !pendingBash && (
               <div
                 style={{
                   borderRadius: 7,
