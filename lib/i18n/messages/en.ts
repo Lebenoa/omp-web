@@ -621,6 +621,8 @@ export const enLocale: LocalePlugin = {
     "settings.sectionInterface": "Interface",
     "settings.themeMode": "Theme mode",
     "settings.themeModeDesc": "Menus, panels and chat theme for the web interface. The mapping the theme uses is configured below.",
+    "settings.sendShortcut": "Send shortcut",
+    "settings.sendShortcutDesc": "Enter sends the message and Shift+Enter adds a newline; the Ctrl+Enter mode swaps them (Slack-style).",
     "settings.languageDesc": "Language of the web interface.",
     "settings.collapseThinking": "Collapse thinking blocks",
     "settings.collapseThinkingDesc": "New thinking blocks start collapsed. A block you toggle by hand keeps your choice.",

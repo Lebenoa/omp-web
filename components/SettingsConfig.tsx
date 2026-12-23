@@ -10,6 +10,7 @@ import { refreshOmpTheme, useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
 import { refreshDisplaySettings } from "@/hooks/useDisplaySettings";
 import { setCollapsedByDefault, useThinkingCollapseDefault } from "@/hooks/useThinkingCollapse";
+import { setSendKeybinding, useSendKeybinding } from "@/hooks/useSendKeybinding";
 import { sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client";
 import type {
   McpConfigResponse,
@@ -208,6 +209,7 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
   const { theme, preference, toggleTheme, setPreference } = useTheme();
   const { locale, setLocale, supportedLocales, t } = useI18n();
   const collapsedByDefault = useThinkingCollapseDefault();
+  const sendKeybinding = useSendKeybinding();
 
   const loadSettings = useCallback(async () => {
     setLoading(true);
@@ -307,6 +309,7 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
       { key: "web:themeMode", label: t("settings.themeMode"), description: t("settings.themeModeDesc"), section: "themes", anchorId: "setting-web-themeMode" },
       { key: "web:language", label: t("common.language"), description: t("settings.languageDesc"), section: "themes", anchorId: "setting-web-language" },
       { key: "web:collapseThinking", label: t("settings.collapseThinking"), description: t("settings.collapseThinkingDesc"), section: "themes", anchorId: "setting-web-collapseThinking" },
+      { key: "web:sendShortcut", label: t("settings.sendShortcut"), description: t("settings.sendShortcutDesc"), section: "themes", anchorId: "setting-web-sendShortcut" },
       { key: "web:themeDark", label: t("settings.themeMapping", { mode: "dark" }), description: "", section: "themes", anchorId: "setting-theme-dark" },
       { key: "web:themeLight", label: t("settings.themeMapping", { mode: "light" }), description: "", section: "themes", anchorId: "setting-theme-light" },
     );
@@ -408,6 +411,19 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
                   onChange={(value) => setLocale(value as Parameters<typeof setLocale>[0])}
                 />
               </div>
+            </div>
+            <div id="setting-web-sendShortcut" className={settingRowClass("setting-web-sendShortcut")}>
+              <div>
+                <div className={styles.settingLabel}>{t("settings.sendShortcut")}</div>
+                <div className={styles.settingDescription}>{t("settings.sendShortcutDesc")}</div>
+              </div>
+              <div className={styles.settingControl}><div className={styles.multiSelect} style={{ flexWrap: "nowrap" }}>
+                {(["enter", "ctrl-enter"] as const).map((mode) => (
+                  <span key={mode} className={styles.choice} data-selected={sendKeybinding === mode}>
+                    <button type="button" className={styles.choiceToggle} onClick={() => setSendKeybinding(mode)}>{mode === "enter" ? "Enter" : "Ctrl+Enter"}</button>
+                  </span>
+                ))}
+              </div></div>
             </div>
             <div id="setting-web-collapseThinking" className={settingRowClass("setting-web-collapseThinking")}>
               <div>

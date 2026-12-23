@@ -621,6 +621,8 @@ export const zhCNLocale: LocalePlugin = {
     "settings.sectionInterface": "界面",
     "settings.themeMode": "主题模式",
     "settings.themeModeDesc": "网页界面的菜单、面板与聊天主题。下方映射决定具体主题。",
+    "settings.sendShortcut": "发送快捷键",
+    "settings.sendShortcutDesc": "Enter 发送消息、Shift+Enter 换行；Ctrl+Enter 模式将二者对调（Slack 风格）。",
     "settings.languageDesc": "网页界面的语言。",
     "settings.collapseThinking": "折叠思考块",
     "settings.collapseThinkingDesc": "新思考块默认折叠。手动切换过的块保留你的选择。",
