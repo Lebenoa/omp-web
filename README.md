@@ -44,7 +44,7 @@ Everything listed here is the web surface. The agent behavior underneath — mod
 
 ## Installation
 
-omp-web serves its API on **Bun**, because that is what the omp SDK requires (it is published as TypeScript sources and imports `bun:` builtins). Install Bun 1.3.14+:
+omp-web serves its API on **Bun**, because that is what the omp SDK requires (it is published as TypeScript sources and imports `bun:` builtins). Install Bun 1.4.4+:
 
 ```bash
 curl -fsSL https://bun.sh/install | bash        # macOS / Linux
