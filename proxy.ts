@@ -4,6 +4,7 @@ import {
   isApiRequestHostAllowed,
 } from "@/lib/request-security";
 import { authorizeWebRequest } from "@/lib/web-auth";
+import { isPairTokenValid } from "@/lib/pair-auth";
 
 /**
  * The password-recovery surface, and the only thing that answers without
@@ -12,6 +13,9 @@ import { authorizeWebRequest } from "@/lib/web-auth";
  */
 const RECOVERY_PAGE = "/recover";
 const RECOVERY_API = "/api/web-access/recovery";
+/** The QR-pairing surface: reachable without credentials, approves nothing by itself. */
+const PAIR_PAGE_PREFIX = "/pair/";
+const PAIR_PHONE_API_PREFIX = "/api/pair/phone/";
 
 const AUTHENTICATE_HEADERS = {
   "Cache-Control": "no-store",
@@ -67,8 +71,19 @@ export function proxy(request: NextRequest) {
   }
 
   // Share pages skip authentication like the recovery paths do; the token
-  // check in the route itself is the only authority.
-  if (pathname === RECOVERY_PAGE || pathname === RECOVERY_API || isShareRoute) return NextResponse.next();
+  // check in the route itself is the only authority. The pair page and its
+  // phone poll ride the same exemption: the page can never approve itself,
+  // approval happens on the authenticated desktop.
+  const isPairSurface = pathname.startsWith(PAIR_PAGE_PREFIX) || pathname.startsWith(PAIR_PHONE_API_PREFIX);
+  if (pathname === RECOVERY_PAGE || pathname === RECOVERY_API || isShareRoute || isPairSurface) {
+    return NextResponse.next();
+  }
+
+  // A scanned device token is as good as the password — that is what pairing
+  // minted. Anything else continues to the password check.
+  if (isPairTokenValid(request.cookies.get("omp_pair")?.value)) {
+    return NextResponse.next();
+  }
 
   const decision = authorizeWebRequest(request.headers.get("authorization"));
 

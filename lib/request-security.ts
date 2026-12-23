@@ -26,8 +26,11 @@ function normalizeConfiguredHostname(value: string | undefined): string | null {
   return isIP(trimmed) ? normalizeHostname(trimmed) : hostnameFromAuthority(trimmed);
 }
 
-function isLoopbackHostname(hostname: string): boolean {
-  return hostname === "localhost" || hostname.endsWith(".localhost");
+/** Whether a request host string is loopback-only (QR pairing cannot work). */
+export function isLoopbackHostname(value: string): boolean {
+  const normalized = normalizeHostname(value);
+  return normalized === "localhost" || normalized.endsWith(".localhost")
+    || normalized === "127.0.0.1" || normalized === "::1";
 }
 
 function configuredHostnamesFromEnvironment(): string[] {
