@@ -15,7 +15,7 @@ import type {
 import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
 import { fireAutoResumeSweepOnce } from "@/lib/auto-resume";
 import { normalizeToolCalls } from "@/lib/normalize";
-import { continueShortcutLabel, isContinueBannerDismissed, rememberContinueBannerDismissed, type ContinueBanner } from "@/lib/continue-directives";
+import { continueShortcutLabel } from "@/lib/continue-directives";
 import { stripAnsi } from "@/lib/ansi";
 import { canApplySessionIdentity, isPromptRejectedError, sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client";
 import { rememberSessionContinuation, clearSessionContinuation } from "@/lib/workspace-memory";
@@ -438,18 +438,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // True while the session wrapper may not exist yet (server restart, expired
   // runtime handle). Events connections then get the cold-start budget.
   const coldStartRef = useRef(false);
-  // System-prompt banner for the latest resume shortcut (`.` / `c`): shown
-  // above the transcript instead of inventing a user message the file lacks.
-  // Survives reloads because it is re-derived from the persisted directive at
-  // every transcript load; the optimistic value only covers the pre-reload gap.
-  const [continueBanner, setContinueBanner] = useState<ContinueBanner | null>(null);
-  const continueBannerRef = useRef<ContinueBanner | null>(null);
-  continueBannerRef.current = continueBanner;
-  const dismissContinueBanner = useCallback(() => {
-    const banner = continueBannerRef.current;
-    setContinueBanner(null);
-    if (banner?.id) rememberContinueBannerDismissed(banner.sessionId, banner.id);
-  }, []);
+  // Resume directives already surfaced as notices on this page (per directive
+  // id), so a load doesn't re-toast the same resume.
+  const notifiedContinueIdRef = useRef<string | null>(null);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
@@ -659,16 +650,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setActiveLeafId(d.leafId);
       setMessages(d.context.messages);
       setEntryIds(d.context.entryIds ?? []);
-      // Re-derive the continue banner from what actually persisted: the resume
-      // directive entry. Survives reloads; a dismissed directive stays hidden.
+      // Re-derive the resume signal from what actually persisted: the resume
+      // directive entry. Surfaced once per directive id per page as a notice
+      // (the same shelf extension/MCP updates use), so a refresh after a
+      // restart always tells you the session resumed.
       {
         const pc = d.context?.pendingContinue ?? null;
-        if (pc) {
-          if (!isContinueBannerDismissed(sid, pc.id)) {
-            setContinueBanner({ sessionId: sid, id: pc.id, at: pc.at, text: pc.text || continueShortcutLabel() });
-          }
-        } else {
-          setContinueBanner((current) => (current?.sessionId === sid ? null : current));
+        if (pc && notifiedContinueIdRef.current !== pc.id) {
+          notifiedContinueIdRef.current = pc.id;
+          addNoticeRef.current({ type: "info", message: continueShortcutLabel() });
         }
       }
       setContextUsage(d.contextUsage ?? null);
@@ -1070,6 +1060,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       },
     });
   }, []);
+  // Stable channel for callbacks that must not list addNotice in their deps
+  // (loadSession surfaces the resume notice; a direct reference would break
+  // addNotice's empty-dep memoization for the React compiler).
+  const addNoticeRef = useRef(addNotice);
+  addNoticeRef.current = addNotice;
   const appendCommandOutput = useCallback((text: string) => {
     const content = stripAnsi(text).trim();
     const message: CustomMessage = {
@@ -1451,8 +1446,8 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "continue_shortcut":
         // The server accepted a `.` / `c` shortcut and resumed instead of
         // sending the text. Resume writes no user message to the file, so drop
-        // the optimistic bubble and surface a system-prompt banner instead —
-        // the transcript stays file-accurate while the banner explains the run.
+        // the optimistic bubble; the persisted directive surfaces the resume
+        // notice on the next transcript load.
         {
           setMessages((prev) => {
             const last = prev[prev.length - 1];
@@ -1463,7 +1458,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             }
             return prev;
           });
-          setContinueBanner({ sessionId: sessionIdRef.current ?? "", id: null, at: Date.now(), text: continueShortcutLabel() });
         }
         break;
       case "agent_start":
@@ -2636,7 +2630,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, subagents, todoPhases,
     notices: noticeState.visible, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
-    continueBanner, dismissContinueBanner,
     isAutoModelSelection: isNew && newSessionModel === null,
     agentPhase,
     isNew,
