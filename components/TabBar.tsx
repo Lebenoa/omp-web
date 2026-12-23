@@ -12,6 +12,8 @@ export interface Tab {
   initialDisplayMode?: "source" | "preview" | "diff";
   /** omp turn-diff snapshot for this file, shown when the tab opens in diff mode. */
   initialPatch?: string;
+  /** Non-file tabs (e.g. the PTY terminal) don't carry a filePath. */
+  kind?: "file" | "terminal";
 }
 
 interface Props {
@@ -72,7 +74,14 @@ export function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab }: Props) {
             }}
           >
             <span style={{ flexShrink: 0, opacity: isActive ? 1 : 0.7, display: "flex", alignItems: "center" }}>
-              {getFileIcon(tab.label, 13)}
+              {tab.kind === "terminal" ? (
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--text-dim)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }} aria-hidden>
+                  <polyline points="4 17 10 11 4 5" />
+                  <line x1="12" y1="19" x2="20" y2="19" />
+                </svg>
+              ) : (
+                getFileIcon(tab.label, 13)
+              )}
             </span>
             <span
               style={{

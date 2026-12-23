@@ -17,6 +17,7 @@ import { OmpUpdateIndicator } from "./OmpUpdateIndicator";
 import { BranchNavigator } from "./BranchNavigator";
 import { useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
+import { TerminalPane } from "./TerminalPane";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useVisualViewportHeight } from "@/hooks/useVisualViewportHeight";
@@ -311,6 +312,7 @@ export function AppShell() {
   // Right panel — file tabs only
   const [fileTabs, setFileTabs] = useState<Tab[]>([]);
   const [activeFileTabId, setActiveFileTabId] = useState<string | null>(null);
+  const [terminalCwd, setTerminalCwd] = useState<string | null>(null);
 
   // Same @mention format as the chat input's @ autocomplete, so the agent's
   // read tool resolves it the same way (it strips the @ prefix).
@@ -754,6 +756,18 @@ export function AppShell() {
       router.replace("/", { scroll: false });
     }
   }, [invalidateWorkspaceRestore, selectedSession, router]);
+
+  const openTerminalTab = useCallback(() => {
+    const cwd = activeCwd ?? selectedSession?.cwd ?? null;
+    if (!cwd) return;
+    setTerminalCwd(cwd);
+    setFileTabs((prev) => {
+      if (prev.some((tab) => tab.id === "terminal")) return prev;
+      return [...prev, { id: "terminal", label: "Terminal", filePath: "", kind: "terminal" }];
+    });
+    setActiveFileTabId("terminal");
+    setRightPanelOpen(true);
+  }, [activeCwd, selectedSession]);
 
   const handleOpenFile = useCallback((
     filePath: string,
@@ -1768,12 +1782,42 @@ export function AppShell() {
               onCloseTab={handleCloseFileTab}
             />
           </div>
+          <button
+            onClick={openTerminalTab}
+            title={translate("terminal.open")}
+            style={{
+              flexShrink: 0,
+              display: "flex",
+              alignItems: "center",
+              gap: 6,
+              padding: "0 10px",
+              border: "none",
+              borderBottom: "1px solid var(--border)",
+              background: "none",
+              color: "var(--text-muted)",
+              cursor: "pointer",
+              fontSize: 11,
+            }}
+          >
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <polyline points="4 17 10 11 4 5" />
+              <line x1="12" y1="19" x2="20" y2="19" />
+            </svg>
+            {translate("terminal.open")}
+          </button>
 
         </div>
 
         {/* File content */}
         <div style={{ flex: 1, overflow: "hidden", paddingBottom: "env(safe-area-inset-bottom)" }}>
-          {activeFileTab?.filePath ? (
+          {activeFileTab?.kind === "terminal" ? (
+            <TerminalPane
+              cwd={terminalCwd ?? activeCwd ?? selectedSession?.cwd ?? "/"}
+              onExit={() => {
+                if (activeFileTab?.kind === "terminal") handleCloseFileTab(activeFileTab.id);
+              }}
+            />
+          ) : activeFileTab?.filePath ? (
             <FileViewer
               filePath={activeFileTab.filePath}
               cwd={activeCwd ?? undefined}

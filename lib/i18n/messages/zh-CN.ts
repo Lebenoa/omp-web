@@ -274,6 +274,8 @@ export const zhCNLocale: LocalePlugin = {
     "permissions.revoke": "撤销",
     "permissions.clearAll": "全部清除",
     "permissions.confirmClear": "确认？",
+    "terminal.open": "终端",
+    "terminal.label": "Shell",
     "chat.refinePlan": "继续规划",
     "chat.approvePlan": "批准并实施",
     "chat.extensionInput": "扩展终端输入",

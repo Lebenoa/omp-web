@@ -1,0 +1,167 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import "@xterm/xterm/css/xterm.css";
+import { useI18n } from "@/hooks/useI18n";
+
+interface Props {
+  cwd: string;
+  onExit?: (reason: string) => void;
+}
+
+function cssVar(name: string): string {
+  return getComputedStyle(document.body).getPropertyValue(name).trim();
+}
+
+/**
+ * A PTY-backed shell tab. Bun's pty has no winsize ioctl, so the terminal is
+ * spawned with the initially fitted geometry (COLUMNS/LINES pinned for bash)
+ * and resizes are not forwarded — line-oriented tools wrap correctly, while
+ * full-screen TUIs that ioctl for the size degrade.
+ */
+export function TerminalPane({ cwd, onExit }: Props) {
+  const { t } = useI18n();
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const onExitRef = useRef(onExit);
+  onExitRef.current = onExit;
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+
+    let disposed = false;
+    let sessionId: string | null = null;
+    let eventSource: EventSource | null = null;
+
+    const term = new Terminal({
+      fontSize: 13,
+      fontFamily: cssVar("--font-mono") || "ui-monospace, SFMono-Regular, Menlo, monospace",
+      theme: {
+        background: cssVar("--bg") || "#0b0b0e",
+        foreground: cssVar("--text") || "#e8e8ec",
+        cursor: cssVar("--accent") || "#8b5cf6",
+        selectionBackground: cssVar("--bg-selected") || "#3a3350",
+      },
+      convertEol: false,
+      scrollback: 4000,
+    });
+    const fitAddon = new FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(host);
+    try {
+      fitAddon.fit();
+    } catch {
+      // container not measurable yet — keep the default 80x24
+    }
+
+    const dims = fitAddon.proposeDimensions();
+    const startingCols = dims?.cols ?? 80;
+    const startingRows = dims?.rows ?? 24;
+    term.resize(startingCols, startingRows);
+
+    let output = "";
+    const handleData = (data: string) => {
+      output += data;
+      if (output.length > 64) {
+        const chunk = output;
+        output = "";
+        void sendInput(chunk);
+      }
+    };
+    const sendInput = async (data: string) => {
+      if (!sessionId) return;
+      try {
+        const res = await fetch(`/api/terminal/${encodeURIComponent(sessionId)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data }),
+        });
+        if (!res.ok) term.write(`\r\n[input rejected: HTTP ${res.status}]\r\n`);
+      } catch {
+        // network hiccup — the SSE reconnect below will resync the screen
+      }
+    };
+    term.onData(handleData);
+
+    const flushTimer = window.setInterval(() => {
+      if (output) {
+        const chunk = output;
+        output = "";
+        void sendInput(chunk);
+      }
+    }, 40);
+
+    let settled = false;
+    const settle = (reason: string) => {
+      if (settled) return;
+      settled = true;
+      onExitRef.current?.(reason);
+    };
+
+    void (async () => {
+      try {
+        const res = await fetch("/api/terminal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cwd, cols: startingCols, rows: startingRows }),
+        });
+        const data = await res.json().catch(() => ({})) as { id?: string; error?: string };
+        if (disposed) return;
+        if (!res.ok || data.error || !data.id) {
+          term.write(`\r\n[terminal failed to start] ${data.error ?? `HTTP ${res.status}`}\r\n`);
+          settle(data.error ?? "spawn failed");
+          return;
+        }
+        sessionId = data.id;
+
+        eventSource = new EventSource(`/api/terminal/${encodeURIComponent(data.id)}`);
+        eventSource.addEventListener("message", (e) => {
+          term.write(decodeBase64((e as MessageEvent<string>).data));
+        });
+        eventSource.addEventListener("error", (e) => {
+          // The server closes the stream after the process exits; a hard
+          // network error reconnects automatically.
+          void e;
+        });
+      } catch (error) {
+        term.write(`\r\n[terminal failed to start] ${error instanceof Error ? error.message : String(error)}\r\n`);
+        settle(String(error));
+      }
+    })();
+
+    const onResize = () => {
+      try {
+        fitAddon.fit();
+      } catch {
+        // hidden tab — skip
+      }
+    };
+    const resizeObserver = new ResizeObserver(onResize);
+    resizeObserver.observe(host);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(flushTimer);
+      resizeObserver.disconnect();
+      eventSource?.close();
+      term.dispose();
+      if (sessionId) {
+        void fetch(`/api/terminal/${encodeURIComponent(sessionId)}`, { method: "DELETE" }).catch(() => {});
+      }
+    };
+  }, [cwd]);
+
+  return (
+    <div ref={hostRef} style={{ width: "100%", height: "100%", background: "var(--bg)", overflow: "hidden" }} role="terminal" aria-label={t("terminal.label")} />
+  );
+}
+
+/** SSE delivers base64 pty bytes; decode them back to raw bytes for xterm. */
+function decodeBase64(text: string): Uint8Array {
+  const bin = atob(text);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}

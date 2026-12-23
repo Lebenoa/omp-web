@@ -274,6 +274,8 @@ export const enLocale: LocalePlugin = {
     "permissions.revoke": "Revoke",
     "permissions.clearAll": "Clear all",
     "permissions.confirmClear": "Confirm?",
+    "terminal.open": "Terminal",
+    "terminal.label": "Shell",
     "chat.refinePlan": "Continue planning",
     "chat.approvePlan": "Approve and implement",
     "chat.extensionInput": "Extension terminal input",
