@@ -28,6 +28,7 @@ import { deriveModelTrajectory } from "@/lib/model-trajectory";
 import { ChatInput, buildEditingLabel, getUserMessageText, type AttachedImage, type ChatInputHandle } from "./ChatInput";
 import { ExtensionStatusBar } from "./ExtensionStatusBar";
 import { OmpWordmark } from "./OmpWordmark";
+import { OnboardingCard } from "./OnboardingCard";
 import { useI18n } from "@/hooks/useI18n";
 import { deriveExecutionProgress, type ExecutionProgress } from "@/lib/agent-progress";
 import { useAgentSession, type AgentPhase, type NoticeItem } from "@/hooks/useAgentSession";
@@ -643,6 +644,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
               </div>
             </div>
             <NoticeShelf notices={notices} align="right" />
+            <OnboardingCard cwd={session?.cwd ?? newSessionCwd ?? undefined} />
             {chatInputElement}
           </div>
         </div>
