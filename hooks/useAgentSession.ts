@@ -14,6 +14,7 @@ import type {
 } from "@/lib/types";
 import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
 import { normalizeToolCalls } from "@/lib/normalize";
+import { continueShortcutLabel, injectContinueDirectives, recordContinueDirective } from "@/lib/continue-directives";
 import { stripAnsi } from "@/lib/ansi";
 import { canApplySessionIdentity, isPromptRejectedError, sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client";
 import { rememberSessionContinuation, clearSessionContinuation } from "@/lib/workspace-memory";
@@ -642,7 +643,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       setData(d);
       setActiveLeafId(d.leafId);
-      setMessages(d.context.messages);
+      setMessages(injectContinueDirectives(sid, d.context.messages));
       setEntryIds(d.context.entryIds ?? []);
       setContextUsage(d.contextUsage ?? null);
       setCurrentModelOverride((current) => modelSwitchPendingRef.current ? current : null);
@@ -852,7 +853,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     eventSourceRuntimeIdRef.current = runtimeIdRef.current;
 
     let cancel = () => {};
-    const connectTimeoutMs = coldStartRef.current || runtimeIdRef.current === null
+    // A wrapper confirmed dead (restart, expired handle, unreachable server)
+    // gets the cold-start budget; everything else fails fast at 5s.
+    const connectTimeoutMs = coldStartRef.current
       ? EVENT_STREAM_COLD_CONNECT_TIMEOUT_MS
       : EVENT_STREAM_CONNECT_TIMEOUT_MS;
     const promise = new Promise<EventStreamConnectionResult>((resolve) => {
@@ -1414,6 +1417,27 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       case "session_changed":
         if (typeof event.sessionId === "string") {
           followSessionIdentity(event.sessionId, typeof event.runtimeId === "string" ? event.runtimeId : undefined);
+        }
+        break;
+      case "continue_shortcut":
+        // The server accepted a `.` / `c` shortcut and resumed instead of
+        // sending the text. Resume writes no user message to the file, so
+        // relabel the optimistic bubble and remember the directive for the
+        // reload after the run — otherwise the user's input silently vanishes.
+        {
+          const sid = sessionIdRef.current;
+          const at = Date.now();
+          const text = continueShortcutLabel();
+          if (sid) recordContinueDirective(sid, at, text);
+          const optimisticKey = optimisticUserMessageKeyRef.current;
+          optimisticUserMessageKeyRef.current = null;
+          setMessages((prev) => {
+            const last = prev[prev.length - 1];
+            if (optimisticKey && last?.role === "user" && userMessageKey(last) === optimisticKey) {
+              return [...prev.slice(0, -1), { ...last, content: text, timestamp: at }];
+            }
+            return prev;
+          });
         }
         break;
       case "agent_start":

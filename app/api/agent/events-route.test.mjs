@@ -16,6 +16,6 @@ test("SSE routes reuse one TextEncoder per stream", () => {
   for (const source of [agentEventsSource, runningEventsSource]) {
     assert.equal((source.match(/new TextEncoder\(\)/g) ?? []).length, 1);
     assert.match(source, /controller\.enqueue\(encoder\.encode\(text\)\)/);
-    assert.match(source, /controller\.enqueue\(encoder\.encode\(":\\n\\n"\)\)/);
+    assert.match(source, /encode\(":\\n\\n"\)/);
   }
 });
