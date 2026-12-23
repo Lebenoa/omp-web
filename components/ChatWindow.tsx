@@ -235,6 +235,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, subagents, todoPhases,
     notices, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
+    continueBanner, dismissContinueBanner,
     isAutoModelSelection,
     agentPhase,
     isNew,
@@ -725,6 +726,40 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div style={{ width: "100%", minWidth: 0, maxWidth: 820, margin: "0 auto" }}>
               <ExtensionWidgets widgets={aboveEditorWidgets} />
+
+              {continueBanner && continueBanner.sessionId === session?.id && (
+                <div
+                  role="status"
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 10,
+                    marginBottom: 10,
+                    padding: "7px 12px",
+                    border: "1px solid color-mix(in srgb, var(--accent) 30%, var(--border))",
+                    borderRadius: 7,
+                    background: "color-mix(in srgb, var(--accent) 6%, var(--bg-panel))",
+                    color: "var(--text)",
+                    fontSize: 12,
+                  }}
+                >
+                  <span style={{ color: "var(--accent)", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", fontFamily: "var(--font-mono)", flexShrink: 0 }}>
+                    {t("chat.systemPromptTag")}
+                  </span>
+                  <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {continueBanner.text}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={dismissContinueBanner}
+                    aria-label={t("chat.dismissBanner")}
+                    title={t("chat.dismissBanner")}
+                    style={{ border: "none", background: "none", color: "var(--text-dim)", cursor: "pointer", fontSize: 13, lineHeight: 1, padding: "2px 4px" }}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
 
             {(() => {
               // Anchor for live-tail detection: the last user message, or a

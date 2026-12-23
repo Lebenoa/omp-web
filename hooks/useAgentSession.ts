@@ -14,7 +14,7 @@ import type {
 } from "@/lib/types";
 import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
 import { normalizeToolCalls } from "@/lib/normalize";
-import { continueShortcutLabel, injectContinueDirectives, recordContinueDirective } from "@/lib/continue-directives";
+import { continueShortcutLabel } from "@/lib/continue-directives";
 import { stripAnsi } from "@/lib/ansi";
 import { canApplySessionIdentity, isPromptRejectedError, sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client";
 import { rememberSessionContinuation, clearSessionContinuation } from "@/lib/workspace-memory";
@@ -436,6 +436,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // True while the session wrapper may not exist yet (server restart, expired
   // runtime handle). Events connections then get the cold-start budget.
   const coldStartRef = useRef(false);
+  // System-prompt banner for the latest resume shortcut (`.` / `c`): shown
+  // above the transcript instead of inventing a user message the file lacks.
+  const [continueBanner, setContinueBanner] = useState<{ sessionId: string; at: number; text: string } | null>(null);
+  const dismissContinueBanner = useCallback(() => setContinueBanner(null), []);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
@@ -643,7 +647,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       }
       setData(d);
       setActiveLeafId(d.leafId);
-      setMessages(injectContinueDirectives(sid, d.context.messages));
+      setMessages(d.context.messages);
       setEntryIds(d.context.entryIds ?? []);
       setContextUsage(d.contextUsage ?? null);
       setCurrentModelOverride((current) => modelSwitchPendingRef.current ? current : null);
@@ -1421,23 +1425,20 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         break;
       case "continue_shortcut":
         // The server accepted a `.` / `c` shortcut and resumed instead of
-        // sending the text. Resume writes no user message to the file, so
-        // relabel the optimistic bubble and remember the directive for the
-        // reload after the run — otherwise the user's input silently vanishes.
+        // sending the text. Resume writes no user message to the file, so drop
+        // the optimistic bubble and surface a system-prompt banner instead —
+        // the transcript stays file-accurate while the banner explains the run.
         {
-          const sid = sessionIdRef.current;
-          const at = Date.now();
-          const text = continueShortcutLabel();
-          if (sid) recordContinueDirective(sid, at, text);
-          const optimisticKey = optimisticUserMessageKeyRef.current;
-          optimisticUserMessageKeyRef.current = null;
           setMessages((prev) => {
             const last = prev[prev.length - 1];
+            const optimisticKey = optimisticUserMessageKeyRef.current;
+            optimisticUserMessageKeyRef.current = null;
             if (optimisticKey && last?.role === "user" && userMessageKey(last) === optimisticKey) {
-              return [...prev.slice(0, -1), { ...last, content: text, timestamp: at }];
+              return prev.slice(0, -1);
             }
             return prev;
           });
+          setContinueBanner({ sessionId: sessionIdRef.current ?? "", at: Date.now(), text: continueShortcutLabel() });
         }
         break;
       case "agent_start":
@@ -2610,6 +2611,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, subagents, todoPhases,
     notices: noticeState.visible, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
+    continueBanner, dismissContinueBanner,
     isAutoModelSelection: isNew && newSessionModel === null,
     agentPhase,
     isNew,

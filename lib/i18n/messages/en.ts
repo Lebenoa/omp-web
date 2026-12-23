@@ -240,6 +240,8 @@ export const enLocale: LocalePlugin = {
     "chat.submit": "Submit",
     "chat.agentQuestion": "Agent needs your input",
     "chat.continueMessage": "Continue",
+    "chat.systemPromptTag": "System prompt",
+    "chat.dismissBanner": "Dismiss",
     "chat.agentQuestionHint": "Choose an option or provide a custom response.",
     "chat.recommended": "Recommended",
     "chat.selectedLabel": "Selected",
