@@ -746,7 +746,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
                   <span style={{ color: "var(--accent)", fontSize: 10, fontWeight: 700, letterSpacing: "0.06em", textTransform: "uppercase", fontFamily: "var(--font-mono)", flexShrink: 0 }}>
                     {t("chat.systemPromptTag")}
                   </span>
-                  <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <span style={{ minWidth: 0, flex: 1, whiteSpace: "pre-wrap", lineHeight: 1.45 }}>
                     {continueBanner.text}
                   </span>
                   <button

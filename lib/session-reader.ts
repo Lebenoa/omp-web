@@ -320,20 +320,34 @@ function parseDefaultModel(models: Record<string, string>): { provider: string; 
  */
 const CONTINUE_NOTICE_PREFIX = "<system-notice>\nContinue";
 
+/** The directive's message text (a content string, or its text blocks). */
+function entryMessageText(entry: SessionEntry): string {
+  const msg = (entry as { message?: unknown }).message as { content?: unknown } | undefined;
+  const content = msg?.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((b): b is { type: "text"; text: string } =>
+        typeof b === "object" && b !== null && (b as { type?: unknown }).type === "text" && typeof (b as { text?: unknown }).text === "string")
+      .map((b) => b.text)
+      .join("\n");
+  }
+  return "";
+}
+
 function isContinueDirectiveEntry(entry: SessionEntry): boolean {
   if (entry.type !== "message") return false;
-  const msg = entry.message as { role?: unknown; synthetic?: unknown; userInitiated?: unknown; content?: unknown };
+  const msg = entry.message as { role?: unknown; synthetic?: unknown; userInitiated?: unknown };
   if (msg.role !== "developer" || msg.synthetic !== true || msg.userInitiated !== true) return false;
-  const text = typeof msg.content === "string"
-    ? msg.content
-    : Array.isArray(msg.content)
-      ? msg.content
-        .filter((b): b is { type: "text"; text: string } =>
-          typeof b === "object" && b !== null && (b as { type?: unknown }).type === "text" && typeof (b as { text?: unknown }).text === "string")
-        .map((b) => b.text)
-        .join("\n")
-      : "";
-  return text.trimStart().startsWith(CONTINUE_NOTICE_PREFIX);
+  return entryMessageText(entry).trimStart().startsWith(CONTINUE_NOTICE_PREFIX);
+}
+
+/** The directive's body: the system-notice markup stripped, whitespace trimmed. */
+function continueDirectiveText(entry: SessionEntry): string {
+  return entryMessageText(entry)
+    .replace(/^\s*<system-notice>\s*/, "")
+    .replace(/\s*<\/system-notice>\s*$/, "")
+    .trim();
 }
 
 export function buildSessionContext(
@@ -375,6 +389,7 @@ export function buildSessionContext(
         pendingContinue = {
           id: branchPath[i].id,
           at: parseEntryTimestamp(branchPath[i].timestamp) ?? 0,
+          text: continueDirectiveText(branchPath[i]),
         };
         break;
       }

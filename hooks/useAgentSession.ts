@@ -37,7 +37,7 @@ export interface SessionData {
     thinkingLevel: string;
     configuredThinkingLevel?: string;
     model: { provider: string; modelId: string } | null;
-    pendingContinue?: { id: string; at: number } | null;
+    pendingContinue?: { id: string; at: number; text: string } | null;
   };
 }
 
@@ -664,7 +664,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         const pc = d.context?.pendingContinue ?? null;
         if (pc) {
           if (!isContinueBannerDismissed(sid, pc.id)) {
-            setContinueBanner({ sessionId: sid, id: pc.id, at: pc.at, text: continueShortcutLabel() });
+            setContinueBanner({ sessionId: sid, id: pc.id, at: pc.at, text: pc.text || continueShortcutLabel() });
           }
         } else {
           setContinueBanner((current) => (current?.sessionId === sid ? null : current));
