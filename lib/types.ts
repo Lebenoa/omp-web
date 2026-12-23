@@ -107,7 +107,17 @@ export interface BashExecutionMessage {
   timestamp?: number;
 }
 
-export type AgentMessage = UserMessage | AssistantMessage | ToolResultMessage | CustomMessage | BashExecutionMessage;
+/** A synthetic developer entry omp persists for resume shortcuts (`.` / `c`). */
+export interface DeveloperMessage {
+  role: "developer";
+  synthetic?: boolean;
+  userInitiated?: boolean;
+  attribution?: string;
+  content: string | (TextContent | ImageContent)[];
+  timestamp?: number;
+}
+
+export type AgentMessage = UserMessage | AssistantMessage | ToolResultMessage | CustomMessage | BashExecutionMessage | DeveloperMessage;
 export interface ExtensionAskDialogOption {
   label: string;
   description?: string;

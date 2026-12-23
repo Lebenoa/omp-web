@@ -15,7 +15,6 @@ import type {
 import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
 import { fireAutoResumeSweepOnce } from "@/lib/auto-resume";
 import { normalizeToolCalls } from "@/lib/normalize";
-import { continueShortcutLabel } from "@/lib/continue-directives";
 import { stripAnsi } from "@/lib/ansi";
 import { canApplySessionIdentity, isPromptRejectedError, sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client";
 import { rememberSessionContinuation, clearSessionContinuation } from "@/lib/workspace-memory";
@@ -438,10 +437,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // True while the session wrapper may not exist yet (server restart, expired
   // runtime handle). Events connections then get the cold-start budget.
   const coldStartRef = useRef(false);
-  // The persisted resume directive (`<system-notice>` entry), rendered above the
-  // transcript like a system notice in the conversation. Re-derived at every
-  // transcript load so it survives reloads; the latest directive wins.
-  const [continueBanner, setContinueBanner] = useState<{ sessionId: string; id: string; at: number; text: string } | null>(null);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
@@ -651,17 +646,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setActiveLeafId(d.leafId);
       setMessages(d.context.messages);
       setEntryIds(d.context.entryIds ?? []);
-      // Re-derive the resume signal from what actually persisted: the resume
-      // directive entry. Rendered above the transcript like a system notice;
-      // survives reloads because it is re-derived at every load.
-      {
-        const pc = d.context?.pendingContinue ?? null;
-        if (pc) {
-          setContinueBanner({ sessionId: sid, id: pc.id, at: pc.at, text: pc.text || continueShortcutLabel() });
-        } else {
-          setContinueBanner((current) => (current?.sessionId === sid ? null : current));
-        }
-      }
       setContextUsage(d.contextUsage ?? null);
       setCurrentModelOverride((current) => modelSwitchPendingRef.current ? current : null);
       setError(null);
@@ -2626,7 +2610,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, subagents, todoPhases,
     notices: noticeState.visible, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
-    continueBanner,
     isAutoModelSelection: isNew && newSessionModel === null,
     agentPhase,
     isNew,

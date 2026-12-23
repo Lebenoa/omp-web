@@ -22,6 +22,7 @@ import type {
   CustomMessage,
   ToolResultMessage,
   BashExecutionMessage,
+  DeveloperMessage,
   AssistantContentBlock,
   TextContent,
   ImageContent,
@@ -265,6 +266,9 @@ export const MessageView = memo(function MessageView({ message, isStreaming, too
   }
   if (message.role === "bashExecution") {
     return <BashExecutionView message={message as BashExecutionMessage} sessionId={sessionId} />;
+  }
+  if (message.role === "developer") {
+    return <SystemNoticeView message={message as DeveloperMessage} />;
   }
   return null;
 }, (prev, next) => {
@@ -2494,6 +2498,56 @@ function BashExecutionView({ message, sessionId }: { message: BashExecutionMessa
           {fullError && <span style={{ marginLeft: 6, color: "var(--text-dim)", fontSize: 11 }}>({fullError})</span>}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * A synthetic developer entry rendered in the transcript where it happened: a
+ * `<system-notice>` callout (the same look the resume directive entry carries
+ * in the file). omp writes these for `.` / `c` resume shortcuts, so the notice
+ * appears exactly where the run picked itself up again.
+ */
+function SystemNoticeView({ message }: { message: DeveloperMessage }) {
+  const text = typeof message.content === "string"
+    ? message.content
+    : message.content
+        .filter((b): b is TextContent => b.type === "text")
+        .map((b) => b.text)
+        .join("\n");
+  const body = text
+    .replace(/^\s*<system-notice>\s*/, "")
+    .replace(/\s*<\/system-notice>\s*$/, "")
+    .trim();
+  return (
+    <div role="status" style={{ marginBottom: 16 }}>
+      <div
+        style={{
+          border: "1px solid var(--border)",
+          borderRadius: 8,
+          overflow: "hidden",
+          background: "var(--bg-panel)",
+          color: "var(--text)",
+          fontSize: 12,
+        }}
+      >
+        <div
+          style={{
+            padding: "4px 12px",
+            background: "var(--bg-subtle)",
+            borderBottom: "1px solid var(--border)",
+            color: "var(--text-dim)",
+            fontFamily: "var(--font-mono)",
+            fontSize: 10.5,
+            letterSpacing: "0.04em",
+          }}
+        >
+          &lt;system-notice&gt;
+        </div>
+        <div style={{ padding: "8px 12px", whiteSpace: "pre-wrap", lineHeight: 1.5, userSelect: "text" }}>
+          {body}
+        </div>
+      </div>
     </div>
   );
 }
