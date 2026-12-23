@@ -794,8 +794,6 @@ export const zhCNLocale: LocalePlugin = {
     "settings.sectionMcp": "MCP",
     "settings.sectionAccess": "访问",
     "settings.sectionInterface": "界面",
-    "settings.sectionCollapse": "默认折叠",
-    "settings.sectionCollapseDesc": "转录中各块类型的默认状态。手动切换过的块保留你的选择。",
     "settings.themeMode": "主题模式",
     "settings.themeModeDesc": "网页界面的菜单、面板与聊天主题。下方映射决定具体主题。",
     "settings.sendShortcut": "发送快捷键",

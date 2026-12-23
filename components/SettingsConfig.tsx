@@ -15,7 +15,7 @@ import { SearchableSelect } from "./SearchableSelect";
 import { refreshOmpTheme, useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
 import { refreshDisplaySettings } from "@/hooks/useDisplaySettings";
-import { setBlockCollapsedDefault, useBlockCollapseDefaults, type BlockKind } from "@/hooks/useBlockCollapse";
+import { setBlockCollapsedDefault, useBlockCollapseDefaults } from "@/hooks/useBlockCollapse";
 import { setSendKeybinding, useSendKeybinding } from "@/hooks/useSendKeybinding";
 import { sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client";
 import type {
@@ -31,7 +31,7 @@ import type {
 } from "@/lib/settings-api";
 import styles from "./SettingsConfig.module.css";
 
-type SettingsSection = "models" | "themes" | "collapse" | "skills" | "plugins" | "mcp" | "access" | "permissions" | "sync" | "pair" | "bots" | "feedback" | "usage" | `settings:${string}`;
+type SettingsSection = "models" | "themes" | "skills" | "plugins" | "mcp" | "access" | "permissions" | "sync" | "pair" | "bots" | "feedback" | "usage" | `settings:${string}`;
 
 /** MCP config keys with a dedicated form control; everything else is advanced JSON. */
 const MCP_FORM_KEYS = new Set(["type", "command", "args", "env", "cwd", "url", "headers", "timeout"]);
@@ -50,7 +50,6 @@ interface SettingsConfigProps {
 const CORE_SECTIONS: Array<{ id: SettingsSection; label: string; labelKey: string; icon: string; requiresCwd?: boolean }> = [
   { id: "models", label: "Models", labelKey: "common.models", icon: "model" },
   { id: "themes", label: "UI", labelKey: "settings.sectionUi", icon: "theme" },
-  { id: "collapse", label: "Collapse defaults", labelKey: "settings.sectionCollapse", icon: "collapse" },
   { id: "skills", label: "Skills", labelKey: "common.skills", icon: "skill", requiresCwd: true },
   { id: "plugins", label: "Plugins", labelKey: "common.plugins", icon: "plugin", requiresCwd: true },
   { id: "mcp", label: "MCP", labelKey: "settings.sectionMcp", icon: "mcp" },
@@ -77,7 +76,6 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   feedback: <><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8m-8 3h5"/></>,
   usage: <><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></>,
   appearance: <><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></>,
-  collapse: <><path d="m6 9 3 3-3 3m5-7h10M6 15l3-3-3-3"/><path d="M14 15h10"/><path d="M14 6 6 6"/></>,
   interaction: <><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8m-8 3h5"/></>,
   context: <><path d="M5 3h11l3 3v15H5z"/><path d="M15 3v4h4M8 11h8m-8 4h8"/></>,
   memory: <><path d="M9 4a3 3 0 0 0-3 3v1a3 3 0 0 0-1 5v1a3 3 0 0 0 3 3h1m6-13a3 3 0 0 1 3 3v1a3 3 0 0 1 1 5v1a3 3 0 0 1-3 3h-1M9 4v16m6-16v16"/></>,
@@ -328,9 +326,9 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
     entries.push(
       { key: "web:themeMode", label: t("settings.themeMode"), description: t("settings.themeModeDesc"), section: "themes", anchorId: "setting-web-themeMode" },
       { key: "web:language", label: t("common.language"), description: t("settings.languageDesc"), section: "themes", anchorId: "setting-web-language" },
-      { key: "web:collapseThinking", label: t("settings.collapseThinking"), description: t("settings.collapseThinkingDesc"), section: "collapse", anchorId: "setting-web-collapseThinking" },
-      { key: "web:collapseBash", label: t("settings.collapseBash"), description: t("settings.collapseBashDesc"), section: "collapse", anchorId: "setting-web-collapseBash" },
-      { key: "web:collapseTodo", label: t("settings.collapseTodo"), description: t("settings.collapseTodoDesc"), section: "collapse", anchorId: "setting-web-collapseTodo" },
+      { key: "web:collapseThinking", label: t("settings.collapseThinking"), description: t("settings.collapseThinkingDesc"), section: "themes", anchorId: "setting-web-collapseThinking" },
+      { key: "web:collapseBash", label: t("settings.collapseBash"), description: t("settings.collapseBashDesc"), section: "themes", anchorId: "setting-web-collapseBash" },
+      { key: "web:collapseTodo", label: t("settings.collapseTodo"), description: t("settings.collapseTodoDesc"), section: "themes", anchorId: "setting-web-collapseTodo" },
       { key: "web:sendShortcut", label: t("settings.sendShortcut"), description: t("settings.sendShortcutDesc"), section: "themes", anchorId: "setting-web-sendShortcut" },
       { key: "web:themeDark", label: t("settings.themeMapping", { mode: "dark" }), description: "", section: "themes", anchorId: "setting-theme-dark" },
       { key: "web:themeLight", label: t("settings.themeMapping", { mode: "light" }), description: "", section: "themes", anchorId: "setting-theme-light" },
@@ -447,6 +445,33 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
                 ))}
               </div></div>
             </div>
+            <div id="setting-web-collapseThinking" className={settingRowClass("setting-web-collapseThinking")}>
+              <div>
+                <div className={styles.settingLabel}>{t("settings.collapseThinking")}</div>
+                <div className={styles.settingDescription}>{t("settings.collapseThinkingDesc")}</div>
+              </div>
+              <div className={styles.settingControl}>
+                <button type="button" className={styles.switch} data-on={collapseDefaults.thinking} aria-pressed={collapseDefaults.thinking} aria-label={t("settings.collapseThinking")} onClick={() => setBlockCollapsedDefault("thinking", !collapseDefaults.thinking)} />
+              </div>
+            </div>
+            <div id="setting-web-collapseBash" className={settingRowClass("setting-web-collapseBash")}>
+              <div>
+                <div className={styles.settingLabel}>{t("settings.collapseBash")}</div>
+                <div className={styles.settingDescription}>{t("settings.collapseBashDesc")}</div>
+              </div>
+              <div className={styles.settingControl}>
+                <button type="button" className={styles.switch} data-on={collapseDefaults.bash} aria-pressed={collapseDefaults.bash} aria-label={t("settings.collapseBash")} onClick={() => setBlockCollapsedDefault("bash", !collapseDefaults.bash)} />
+              </div>
+            </div>
+            <div id="setting-web-collapseTodo" className={settingRowClass("setting-web-collapseTodo")}>
+              <div>
+                <div className={styles.settingLabel}>{t("settings.collapseTodo")}</div>
+                <div className={styles.settingDescription}>{t("settings.collapseTodoDesc")}</div>
+              </div>
+              <div className={styles.settingControl}>
+                <button type="button" className={styles.switch} data-on={collapseDefaults.todo} aria-pressed={collapseDefaults.todo} aria-label={t("settings.collapseTodo")} onClick={() => setBlockCollapsedDefault("todo", !collapseDefaults.todo)} />
+              </div>
+            </div>
           </div>
           <div className={styles.themeGrid}>{(["dark", "light"] as const).map((mode) => {
             const field = settings.fields.find((item) => item.path === `theme.${mode}`)!;
@@ -455,36 +480,6 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
             return <div id={anchorId} className={`${styles.themeCard} ${flashing === anchorId ? styles.targetFlash : ""}`.trim()} key={mode}><ThemePreview palette={palette} /><div className={styles.themeCardBody}><div className={styles.themeCardHeader}><span className={styles.themeSlot}>{t("settings.themeMapping", { mode })}</span>{theme === mode && <span className={styles.themeActive}>Active on web</span>}</div><SearchableSelect value={String(field.value)} disabled={saving.has(field.path)} ariaLabel={`${mode} theme`} options={(field.options ?? []).map((option) => ({ value: option.value, label: option.label, description: option.description }))} onChange={(value) => void saveSetting(field, value)} />{theme !== mode && <button type="button" className={styles.closeButton} style={{ marginTop: 8 }} onClick={() => toggleTheme()}>Preview {mode}</button>}</div></div>;
           })}</div>
           {renderFields(settings.fields.filter((field) => field.tab === "appearance" && field.group === "Theme" && !field.path.startsWith("theme.")), ["Theme"])}
-        </div>
-      </div>
-    );
-  };
-
-  const renderCollapseSection = () => {
-    if (!settings) return <div className={styles.empty}>{loading ? "Loading…" : loadError ?? "Settings unavailable"}</div>;
-    const row = (kind: BlockKind, labelKey: string, descKey: string, anchor: string) => {
-      const on = collapseDefaults[kind];
-      return (
-        <div id={anchor} className={settingRowClass(anchor)}>
-          <div>
-            <div className={styles.settingLabel}>{t(labelKey)}</div>
-            <div className={styles.settingDescription}>{t(descKey)}</div>
-          </div>
-          <div className={styles.settingControl}>
-            <button type="button" className={styles.switch} data-on={on} aria-pressed={on} aria-label={t(labelKey)} onClick={() => setBlockCollapsedDefault(kind, !on)} />
-          </div>
-        </div>
-      );
-    };
-    return (
-      <div className={styles.scrollContent}>
-        <header className={styles.contentHeader}><h2 className={styles.contentTitle}>{t("settings.sectionCollapse")}</h2><p className={styles.contentDescription}>{t("settings.sectionCollapseDesc")}</p></header>
-        <div className={styles.settingsBody}>
-          <div className={styles.group}>
-            {row("thinking", "settings.collapseThinking", "settings.collapseThinkingDesc", "setting-web-collapseThinking")}
-            {row("bash", "settings.collapseBash", "settings.collapseBashDesc", "setting-web-collapseBash")}
-            {row("todo", "settings.collapseTodo", "settings.collapseTodoDesc", "setting-web-collapseTodo")}
-          </div>
         </div>
       </div>
     );
@@ -550,7 +545,7 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
           <div className={styles.closeRail}><button type="button" className={styles.closeButton} onClick={close}><span>Close settings</span><span aria-hidden="true">×</span></button></div>
         </aside>
         <main className={styles.content}>
-          {query.trim() ? renderGenericSettings() : section === "models" ? <ModelsConfig cwd={cwd} embedded onClose={close} onModelsChanged={onModelsChanged} /> : section === "themes" ? renderThemeSection() : section === "collapse" ? renderCollapseSection() : section === "skills" && cwd ? <SkillsConfig cwd={cwd} embedded onClose={close} /> : section === "plugins" && cwd ? <PluginsConfig cwd={cwd} sessionId={sessionId} runtimeId={runtimeId} onRuntimeIdentity={onRuntimeIdentity} embedded onClose={close} onReloaded={onReloaded} /> : section === "mcp" ? <McpSettings cwd={cwd} sessionId={sessionId} runtimeId={runtimeId} onRuntimeIdentity={onRuntimeIdentity} onReloaded={onReloaded} /> : section === "access" ? <AccessConfig /> : section === "permissions" ? <PermissionsConfig /> : section === "sync" ? <SyncConfig /> : section === "pair" ? <PairConfig /> : section === "bots" ? <BotConfig cwd={cwd ?? undefined} /> : section === "feedback" ? <FeedbackCenter cwd={cwd ?? undefined} /> : section === "usage" ? <UsageConfig /> : renderGenericSettings()}
+          {query.trim() ? renderGenericSettings() : section === "models" ? <ModelsConfig cwd={cwd} embedded onClose={close} onModelsChanged={onModelsChanged} /> : section === "themes" ? renderThemeSection() : section === "skills" && cwd ? <SkillsConfig cwd={cwd} embedded onClose={close} /> : section === "plugins" && cwd ? <PluginsConfig cwd={cwd} sessionId={sessionId} runtimeId={runtimeId} onRuntimeIdentity={onRuntimeIdentity} embedded onClose={close} onReloaded={onReloaded} /> : section === "mcp" ? <McpSettings cwd={cwd} sessionId={sessionId} runtimeId={runtimeId} onRuntimeIdentity={onRuntimeIdentity} onReloaded={onReloaded} /> : section === "access" ? <AccessConfig /> : section === "permissions" ? <PermissionsConfig /> : section === "sync" ? <SyncConfig /> : section === "pair" ? <PairConfig /> : section === "bots" ? <BotConfig cwd={cwd ?? undefined} /> : section === "feedback" ? <FeedbackCenter cwd={cwd ?? undefined} /> : section === "usage" ? <UsageConfig /> : renderGenericSettings()}
         </main>
       </div>
     </div>

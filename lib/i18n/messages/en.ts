@@ -794,8 +794,6 @@ export const enLocale: LocalePlugin = {
     "settings.sectionMcp": "MCP",
     "settings.sectionAccess": "Access",
     "settings.sectionInterface": "Interface",
-    "settings.sectionCollapse": "Collapse defaults",
-    "settings.sectionCollapseDesc": "Per-block default state in the transcript. A block you toggle by hand keeps your choice.",
     "settings.themeMode": "Theme mode",
     "settings.themeModeDesc": "Menus, panels and chat theme for the web interface. The mapping the theme uses is configured below.",
     "settings.sendShortcut": "Send shortcut",
