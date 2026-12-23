@@ -1569,9 +1569,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         if (msg) {
           dispatch({ type: "update", message: normalizeToolCalls(msg as AgentMessage) });
-          // The complete call is now in the streaming message: the live
-          // partial card is done.
-          if ((msg as { content?: unknown }).content) setStreamingTool(null);
+          // No clear here: streaming updates (thinking/text) interleave with
+          // tool_stream_update frames, and a content-cased clear would kill
+          // the live card on every frame. message_end / tool_execution_start
+          // own the handover instead.
         }
         setAgentPhase(null);
         break;
