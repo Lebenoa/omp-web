@@ -9,6 +9,7 @@ import { SyncConfig } from "./SyncConfig";
 import { PairConfig } from "./PairConfig";
 import { BotConfig } from "./BotConfig";
 import { FeedbackCenter } from "./FeedbackCenter";
+import { UsageConfig } from "./UsageConfig";
 import { PermissionsConfig } from "./PermissionsConfig";
 import { SearchableSelect } from "./SearchableSelect";
 import { refreshOmpTheme, useTheme } from "@/hooks/useTheme";
@@ -30,7 +31,7 @@ import type {
 } from "@/lib/settings-api";
 import styles from "./SettingsConfig.module.css";
 
-type SettingsSection = "models" | "themes" | "skills" | "plugins" | "mcp" | "access" | "permissions" | "sync" | "pair" | "bots" | "feedback" | `settings:${string}`;
+type SettingsSection = "models" | "themes" | "skills" | "plugins" | "mcp" | "access" | "permissions" | "sync" | "pair" | "bots" | "feedback" | "usage" | `settings:${string}`;
 
 /** MCP config keys with a dedicated form control; everything else is advanced JSON. */
 const MCP_FORM_KEYS = new Set(["type", "command", "args", "env", "cwd", "url", "headers", "timeout"]);
@@ -58,6 +59,7 @@ const CORE_SECTIONS: Array<{ id: SettingsSection; label: string; labelKey: strin
   { id: "pair", label: "Remote control", labelKey: "settings.sectionPair", icon: "pair" },
   { id: "bots", label: "Task agents", labelKey: "settings.sectionBots", icon: "bots" },
   { id: "feedback", label: "Feedback", labelKey: "settings.sectionFeedback", icon: "feedback" },
+  { id: "usage", label: "Usage", labelKey: "settings.sectionUsage", icon: "usage" },
 ];
 
 const ICON_PATHS: Record<string, React.ReactNode> = {
@@ -72,6 +74,7 @@ const ICON_PATHS: Record<string, React.ReactNode> = {
   pair: <><rect x="8" y="4" width="8" height="10" rx="1.5"/><path d="M12 14v4m-4 0h8"/><path d="M4 8h0M4 16h0M20 8h0M20 16h0"/></>,
   bots: <><circle cx="12" cy="7" r="4"/><path d="M6 21v-2a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v2"/><circle cx="9" cy="7" r="1"/><circle cx="15" cy="7" r="1"/></>,
   feedback: <><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8m-8 3h5"/></>,
+  usage: <><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></>,
   appearance: <><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18"/></>,
   interaction: <><path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9h8m-8 3h5"/></>,
   context: <><path d="M5 3h11l3 3v15H5z"/><path d="M15 3v4h4M8 11h8m-8 4h8"/></>,
@@ -522,7 +525,7 @@ export function SettingsConfig({ cwd, sessionId, runtimeId, onRuntimeIdentity, i
           <div className={styles.closeRail}><button type="button" className={styles.closeButton} onClick={close}><span>Close settings</span><span aria-hidden="true">×</span></button></div>
         </aside>
         <main className={styles.content}>
-          {query.trim() ? renderGenericSettings() : section === "models" ? <ModelsConfig cwd={cwd} embedded onClose={close} onModelsChanged={onModelsChanged} /> : section === "themes" ? renderThemeSection() : section === "skills" && cwd ? <SkillsConfig cwd={cwd} embedded onClose={close} /> : section === "plugins" && cwd ? <PluginsConfig cwd={cwd} sessionId={sessionId} runtimeId={runtimeId} onRuntimeIdentity={onRuntimeIdentity} embedded onClose={close} onReloaded={onReloaded} /> : section === "mcp" ? <McpSettings cwd={cwd} sessionId={sessionId} runtimeId={runtimeId} onRuntimeIdentity={onRuntimeIdentity} onReloaded={onReloaded} /> : section === "access" ? <AccessConfig /> : section === "permissions" ? <PermissionsConfig /> : section === "sync" ? <SyncConfig /> : section === "pair" ? <PairConfig /> : section === "bots" ? <BotConfig cwd={cwd ?? undefined} /> : section === "feedback" ? <FeedbackCenter cwd={cwd ?? undefined} /> : renderGenericSettings()}
+          {query.trim() ? renderGenericSettings() : section === "models" ? <ModelsConfig cwd={cwd} embedded onClose={close} onModelsChanged={onModelsChanged} /> : section === "themes" ? renderThemeSection() : section === "skills" && cwd ? <SkillsConfig cwd={cwd} embedded onClose={close} /> : section === "plugins" && cwd ? <PluginsConfig cwd={cwd} sessionId={sessionId} runtimeId={runtimeId} onRuntimeIdentity={onRuntimeIdentity} embedded onClose={close} onReloaded={onReloaded} /> : section === "mcp" ? <McpSettings cwd={cwd} sessionId={sessionId} runtimeId={runtimeId} onRuntimeIdentity={onRuntimeIdentity} onReloaded={onReloaded} /> : section === "access" ? <AccessConfig /> : section === "permissions" ? <PermissionsConfig /> : section === "sync" ? <SyncConfig /> : section === "pair" ? <PairConfig /> : section === "bots" ? <BotConfig cwd={cwd ?? undefined} /> : section === "feedback" ? <FeedbackCenter cwd={cwd ?? undefined} /> : section === "usage" ? <UsageConfig /> : renderGenericSettings()}
         </main>
       </div>
     </div>
