@@ -376,6 +376,7 @@ export const enLocale: LocalePlugin = {
     "bots.createAction": "Create",
     "bots.createHint": "Writes an AGENTS-style frontmatter file in:",
     "bots.created": "Created:",
+    "progress.rewind": "Rewind this file to its state before this turn (restores the pre-turn version; only the latest turn touching it can rewind)",
     "chat.refinePlan": "Continue planning",
     "chat.approvePlan": "Approve and implement",
     "chat.extensionInput": "Extension terminal input",

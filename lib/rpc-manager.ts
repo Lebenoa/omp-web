@@ -23,11 +23,14 @@ import {
   RpcSubagentRegistry,
 } from "@oh-my-pi/pi-coding-agent/modes/rpc/rpc-subagents";
 import { randomUUID } from "crypto";
-import { existsSync, realpathSync, writeFileSync } from "fs";
+import { execFile } from "child_process";
+import { promisify } from "util";
+import { existsSync, readFileSync, realpathSync, rmSync, writeFileSync } from "fs";
 import { resolve } from "path";
 import { validateAgentImages } from "./image-attachments";
 import { invalidateModelsCache } from "./models-cache";
 import { resolveVisibleModels, selectInitialModelScope } from "./model-scope";
+import { groupTurnChanges } from "./turn-changes";
 import { cacheSessionPath, invalidateSessionListCache } from "./session-reader";
 import { untrustedProjectSessionOptions } from "./project-trust";
 import { resolveSessionSystemPrompts } from "./session-system-prompt";
@@ -270,6 +273,41 @@ export async function getAvailableSlashCommands(session: AgentSessionLike): Prom
 // Wraps AgentSession with the same interface the rest of the app expects
 // ============================================================================
 
+const execFileAsync = promisify(execFile);
+
+/** Counts user messages in a session file; with `untilEntryId` counts only up to it. */
+function countUserMessages(sessionFile: string, untilEntryId?: string): number {
+  try {
+    let count = 0;
+    for (const line of readFileSync(sessionFile, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      try {
+        const entry = JSON.parse(line) as { type?: string; id?: string; message?: { message?: { role?: string }; role?: string } };
+        if (entry.type !== "message") continue;
+        const role = entry.message?.message?.role ?? entry.message?.role;
+        if (role !== "user") continue;
+        count += 1;
+        if (untilEntryId !== undefined && entry.id === untilEntryId) break;
+      } catch {
+        // unparseable line — skip
+      }
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+function relativeGitPath(filePath: string, root: string): string {
+  return filePath.startsWith(root + "/") ? filePath.slice(root.length + 1) : filePath;
+}
+
+/** Quotes a path for `git cat-file HEAD:<path>`: requires a leading / and core.quotePath escapes. */
+function escapeGitPath(filePath: string, root: string): string {
+  const relative = filePath.startsWith(root + "/") ? filePath.slice(root.length + 1) : filePath;
+  return `"${relative.replace(/\\/g, "\\\\").replace(/"/g, "\\\"")}"`;
+}
+
 export class AgentSessionWrapper {
   readonly runtimeId = `runtime:${randomUUID()}`;
   private listeners: EventListener[] = [];
@@ -279,6 +317,14 @@ export class AgentSessionWrapper {
   private extensionStatuses = new Map<string, string>();
   private extensionWidgets = new Map<string, ExtensionWidgetItem>();
   private promptRunning = false;
+  // Pre-turn file baselines for the per-turn rewind: one entry per turn (in
+  // prompt order), each the git-status + bytes of the files that were already
+  // dirty when the turn began. Clean files rewind through git checkout; only
+  // this map can restore a file that was dirty before the turn.
+  private turnBaselineRing: Array<Map<string, { bytes: Buffer | null; status: string }>> = [];
+  private turnBaselineDir: string | null = null;
+  /** User messages already in the file when the first baseline was captured. */
+  private turnBaselineStartUserCount: number | null = null;
   // Set while the handoff RPC is in flight so state polls and the running-set
   // stay honest during the long oneshot generation + session transition.
   private handoffRunning = false;
@@ -840,6 +886,127 @@ export class AgentSessionWrapper {
     this.onDestroyCallback = cb;
   }
 
+  private async gitRoot(): Promise<string | null> {
+    if (this.turnBaselineDir) return this.turnBaselineDir;
+    try {
+      const { stdout } = await execFileAsync("git", ["-C", this.cwd, "rev-parse", "--show-toplevel"], {
+        timeout: 5_000,
+        maxBuffer: 1024 * 1024,
+      });
+      const root = stdout.trim();
+      if (root) this.turnBaselineDir = root;
+      return root || null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Pre-turn baseline: the git-dirty files (modified/added/deleted/untracked)
+   * plus their current bytes, captured before a prompt runs. Bounded — 100
+   * files / 40 MB — so a huge dirty tree cannot stall the prompt.
+   */
+  private async captureTurnBaseline(): Promise<void> {
+    try {
+      const root = await this.gitRoot();
+      if (!root) return;
+      const files = new Map<string, { bytes: Buffer | null; status: string }>();
+      const { stdout } = await execFileAsync("git", ["-C", root, "status", "--porcelain"], {
+        timeout: 15_000,
+        maxBuffer: 8 * 1024 * 1024,
+      });
+      let bytesTotal = 0;
+      for (const line of stdout.split("\n")) {
+        if (!line) continue;
+        const status = line.slice(0, 2).trim() || "?";
+        const rawPath = line.slice(3).replace(/^"(.*)"$/, (_, inner) => inner.replace(/\\(.)/g, "$1"));
+        const filePath = resolve(root, rawPath);
+        if (!filePath.startsWith(root + "/") && filePath !== root) continue;
+        if (files.size >= 100 || bytesTotal >= 40 * 1024 * 1024) break;
+        let bytes: Buffer | null = null;
+        try {
+          if (existsSync(filePath)) {
+            bytes = readFileSync(filePath);
+            bytesTotal += bytes.length;
+          }
+        } catch {
+          bytes = null;
+        }
+        files.set(filePath, { bytes, status });
+      }
+      this.turnBaselineRing.push(files);
+      if (this.turnBaselineRing.length > 12) this.turnBaselineRing.shift();
+      if (this.turnBaselineStartUserCount === null && this.inner.sessionFile) {
+        this.turnBaselineStartUserCount = countUserMessages(this.inner.sessionFile);
+      }
+    } catch {
+      // Baselines are best-effort; rewind simply degrades to git checkout.
+    }
+  }
+
+  /**
+   * Rewinds `filePath` to its state at the start of the turn opened by the
+   * `turnEntryId` user message. Only the *latest* turn that touched the file
+   * may rewind it. Clean pre-turn files restore through git; dirty ones come
+   * back from the baseline ring.
+   */
+  async rewindTurnFile(turnEntryId: string, filePath: string): Promise<{ restored: boolean; method: string }> {
+    const resolvedPath = resolve(filePath);
+    const ordinal = this.inner.sessionFile ? countUserMessages(this.inner.sessionFile, turnEntryId) : 0;
+    const start = this.turnBaselineStartUserCount ?? 0;
+    const ringIndex = ordinal - start - 1;
+    const baseline = ringIndex >= 0 ? this.turnBaselineRing[ringIndex] : undefined;
+    if (baseline && baseline.has(resolvedPath)) {
+      // A later turn also touched the file — the newer baseline owns it.
+      for (let later = ringIndex + 1; later < this.turnBaselineRing.length; later += 1) {
+        if (this.turnBaselineRing[later].has(resolvedPath)) {
+          return { restored: false, method: "stale" };
+        }
+      }
+      const entry = baseline.get(resolvedPath)!;
+      if (entry.bytes === null) {
+        try { rmSync(resolvedPath, { force: true }); } catch { /* absent already */ }
+      } else {
+        writeFileSync(resolvedPath, entry.bytes);
+      }
+      return { restored: true, method: "baseline" };
+    }
+
+    // Never dirty before the turn → restore the committed version (or remove
+    // a file the turn created).
+    const root = await this.gitRoot();
+    if (!root) return { restored: false, method: "no-git" };
+    try {
+      const before = existsSync(resolvedPath) ? readFileSync(resolvedPath, "utf8") : null;
+      const tracked = await execFileAsync("git", ["-C", root, "cat-file", "-e", `HEAD:${escapeGitPath(resolvedPath, root)}`])
+        .then(() => true).catch(() => false);
+      if (tracked) {
+        await execFileAsync("git", ["-C", root, "checkout", "--", relativeGitPath(resolvedPath, root)], { timeout: 10_000 });
+      } else if (before !== null) {
+        rmSync(resolvedPath, { force: true });
+      }
+      const after = existsSync(resolvedPath) ? readFileSync(resolvedPath, "utf8") : null;
+      if (before !== after) return { restored: true, method: tracked ? "git-checkout" : "removed" };
+      return { restored: false, method: "unchanged" };
+    } catch (error) {
+      return { restored: false, method: `failed: ${error instanceof Error ? error.message : String(error)}` };
+    }
+  }
+
+  /** Turn change cards for the panel, straight from the session transcript. */
+  async turnChanges(): Promise<ReturnType<typeof groupTurnChanges>> {
+    try {
+      if (!this.inner.sessionFile) return [];
+      const entries = readFileSync(this.inner.sessionFile, "utf8")
+        .split("\n").filter(Boolean).map((line) => {
+          try { return JSON.parse(line); } catch { return null; }
+        }).filter(Boolean);
+      return groupTurnChanges(entries as never);
+    } catch {
+      return [];
+    }
+  }
+
   async send(command: Record<string, unknown>): Promise<unknown> {
     this.resetIdleTimer();
     const type = command.type as string;
@@ -885,6 +1052,7 @@ export class AgentSessionWrapper {
             ...(streamingBehavior ? { streamingBehavior } : {}),
             userInitiated: true,
           });
+        if (!resumeInstead) void this.captureTurnBaseline();
         run.then(() => {
           this.promptRunning = false;
           this.resetIdleTimer();

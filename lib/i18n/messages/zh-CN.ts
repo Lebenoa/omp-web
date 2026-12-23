@@ -376,6 +376,7 @@ export const zhCNLocale: LocalePlugin = {
     "bots.createAction": "创建",
     "bots.createHint": "将在以下目录写入 AGENTS 风格 frontmatter 文件：",
     "bots.created": "已创建：",
+    "progress.rewind": "将此文件回退到本轮开始前的状态（恢复轮前版本；只有最后改动它的那一轮可以回退）",
     "chat.refinePlan": "继续规划",
     "chat.approvePlan": "批准并实施",
     "chat.extensionInput": "扩展终端输入",

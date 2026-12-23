@@ -1891,6 +1891,7 @@ export function AppShell() {
             onCollapse={toggleProgressPanel}
             onJumpToEntry={jumpToEntry}
             canJumpToEntry={canJumpToEntry}
+            sessionId={selectedSession?.runtimeId ?? selectedSession?.id}
           />
         </div>
         {!progressPanelOpen && (

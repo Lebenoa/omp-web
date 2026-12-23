@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import {
   activityKind,
@@ -28,6 +28,8 @@ interface Props {
    * say so instead of offering a click that does nothing.
    */
   canJumpToEntry?: (entryId?: string) => boolean;
+  /** Live session id (runtime id preferred): enables per-turn file rewind. */
+  sessionId?: string;
 }
 
 const STAGE_LABEL_KEY: Record<ExecutionStage, string> = {
@@ -155,13 +157,23 @@ function Signal({
   );
 }
 
+export interface TurnChange {
+  path: string;
+  tool: string;
+}
+
+export interface TurnChangesGroup {
+  turnEntryId: string;
+  files: TurnChange[];
+}
+
 /**
  * One conversation turn. It answers three questions at a glance: what was asked,
  * how much of that turn's plan finished, and whether the plan was rewritten —
  * then jumps to the request that started it.
  */
 function TurnHistoryRow({
-  turn, isCurrent, t, onJumpToEntry, canJump,
+  turn, isCurrent, t, onJumpToEntry, canJump, fileChanges, onRewind, busyRewind,
 }: {
   turn: TurnSnapshot;
   isCurrent: boolean;
@@ -169,6 +181,9 @@ function TurnHistoryRow({
   onJumpToEntry?: (entryId: string) => void;
   /** False when the anchor is unreachable (another branch, or a collapsed turn). */
   canJump: boolean;
+  fileChanges?: TurnChange[];
+  onRewind?: (turnEntryId: string, path: string) => void;
+  busyRewind?: string | null;
 }) {
   // The turn's own checklist is the point of keeping the snapshot: showing only
   // "5/9 tasks" would leave the plan itself unreadable after the fact.
@@ -250,15 +265,82 @@ function TurnHistoryRow({
           ))}
         </ol>
       )}
+      {fileChanges && fileChanges.length > 0 && (
+        <div className="progress-history-files">
+          {fileChanges.map((change) => {
+            const base = change.path.split("/").pop() ?? change.path;
+            const busy = busyRewind === `${turn.entryId}:${change.path}`;
+            return (
+              <span key={change.path} className="progress-history-file" title={change.path}>
+                <span className="progress-history-file-name">{base}</span>
+                <span className="progress-history-file-tool">{change.tool}</span>
+                {onRewind && (
+                  <button
+                    type="button"
+                    className="progress-history-rewind"
+                    disabled={Boolean(busy)}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onRewind(turn.entryId ?? "", change.path);
+                    }}
+                    title={t("progress.rewind")}
+                  >
+                    {busy ? "…" : "↩"}
+                  </button>
+                )}
+              </span>
+            );
+          })}
+        </div>
+      )}
     </li>
   );
 }
 
-export function ExecutionProgressPanel({ progress, onCollapse, onJumpToEntry, canJumpToEntry }: Props) {
+export function ExecutionProgressPanel({ progress, onCollapse, onJumpToEntry, canJumpToEntry, sessionId }: Props) {
   const { t } = useI18n();
   const [tasksOpen, setTasksOpen] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [turnChanges, setTurnChanges] = useState<Record<string, TurnChange[]>>({});
+  const [rewindBusy, setRewindBusy] = useState<string | null>(null);
+  const [rewindError, setRewindError] = useState<string | null>(null);
   const now = useNow(progress.running);
+
+  // Turn file changes are read from the live wrapper (pure transcript cards);
+  // refresh whenever the running state or session flips.
+  useEffect(() => {
+    if (!sessionId) return;
+    let cancelled = false;
+    fetch(`/api/turns/changes?sessionId=${encodeURIComponent(sessionId)}`)
+      .then((response) => response.json().catch(() => ({})) as Promise<{ turns?: TurnChangesGroup[]; error?: string }>)
+      .then((data) => {
+        if (cancelled || data.error) return;
+        setTurnChanges(Object.fromEntries((data.turns ?? []).map((turn) => [turn.turnEntryId, turn.files])));
+      })
+      .catch(() => { /* panel stays quiet on fetch failure */ });
+    return () => { cancelled = true; };
+  }, [sessionId, progress.running]);
+
+  const rewindFile = useCallback(async (turnEntryId: string, path: string) => {
+    if (!sessionId || rewindBusy) return;
+    setRewindBusy(`${turnEntryId}:${path}`);
+    setRewindError(null);
+    try {
+      const response = await fetch("/api/turns/rewind", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId, turnEntryId, path }),
+      });
+      const data = await response.json().catch(() => ({})) as { error?: string; method?: string; restored?: boolean };
+      if (!response.ok || data.error) {
+        setRewindError(data.error ?? `HTTP ${response.status}`);
+      }
+    } catch (e) {
+      setRewindError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRewindBusy(null);
+    }
+  }, [sessionId, rewindBusy]);
 
   const elapsed = formatElapsed(progress.startedAt === null ? null : Math.max(0, now - progress.startedAt));
   const { todos, diagnostics } = progress;
@@ -453,21 +535,31 @@ export function ExecutionProgressPanel({ progress, onCollapse, onJumpToEntry, ca
               <span className="progress-section-count">{progress.turnHistory.length}</span>
             </button>
             {historyOpen && (
-              <ol className="progress-history">
-                {progress.turnHistory.map((turn, index) => (
-                  <TurnHistoryRow
-                    key={turn.turnId}
-                    turn={turn}
-                    isCurrent={index === 0}
-                    t={t}
-                    onJumpToEntry={onJumpToEntry}
-                    canJump={canJumpToEntry?.(turn.entryId) ?? false}
-                  />
-                ))}
-              </ol>
+              <>
+                <ol className="progress-history">
+                  {progress.turnHistory.map((turn, index) => (
+                    <TurnHistoryRow
+                      key={turn.turnId}
+                      turn={turn}
+                      isCurrent={index === 0}
+                      t={t}
+                      onJumpToEntry={onJumpToEntry}
+                      canJump={canJumpToEntry?.(turn.entryId) ?? false}
+                      fileChanges={turn.entryId ? turnChanges[turn.entryId] : undefined}
+                      onRewind={sessionId ? rewindFile : undefined}
+                      busyRewind={rewindBusy}
+                    />
+                  ))}
+                </ol>
+                {rewindError && (
+                  <div className="progress-history-rewind-error" role="status">
+                    {rewindError}
+                  </div>
+                )}
+              </>
             )}
-          </section>
-        )}
+            </section>
+          )}
 
       </div>
       {/* The running command stays pinned: it is the one live fact, and a long
