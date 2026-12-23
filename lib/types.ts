@@ -198,6 +198,15 @@ export type ExtensionUiRequest =
       method: "select";
       title: string;
       options: string[];
+      /** Select-dialog display metadata forwarded from the SDK's select options. */
+      initialIndex?: number;
+      outline?: boolean;
+      helpText?: string;
+      selectionMarker?: "radio" | "checkbox";
+      /** Row indices already checked; present only for checkbox multi-selects. */
+      checkedIndices?: number[];
+      /** Number of togglable choice rows; rows at/after this index are meta rows (Other / Done). */
+      markableCount?: number;
       timeout?: number;
       expiresAt?: number;
     }

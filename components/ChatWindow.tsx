@@ -1133,6 +1133,7 @@ function ExtensionDialog({
   const [selectedOptions, setSelectedOptions] = useState<Record<string, number[]>>({});
   const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
   const [planFeedback, setPlanFeedback] = useState("");
+  const [checkedRows, setCheckedRows] = useState<number[]>([]);
   // Seed the dialog exactly once per request id. A re-delivered event for the
   // same id (SSE replay, reconnect) must not wipe the user's picks mid-answer —
   // that reset showed up as the dialog flashing and un-checking options.
@@ -1145,6 +1146,9 @@ function ExtensionDialog({
     setCustomAnswers({});
     if (request.method !== "ask") {
       setSelectedOptions({});
+      setCheckedRows(request.method === "select" && request.selectionMarker === "checkbox"
+        ? request.checkedIndices ?? []
+        : []);
       return;
     }
     const recommended: Record<string, number[]> = {};
@@ -1630,6 +1634,11 @@ function ExtensionDialog({
   }
 
 
+  const multiSelect = request.method === "select" && request.selectionMarker === "checkbox" && request.markableCount !== undefined && request.markableCount <= request.options.length;
+  const headerTitle = multiSelect
+    ? `${checkedRows.length > 0 ? `(${checkedRows.length} selected) ` : ""}${request.title.replace(/^\(\d+ selected\) /, "")}`
+    : request.title;
+
   return (
     <div
       style={{
@@ -1656,7 +1665,7 @@ function ExtensionDialog({
         }}
       >
         <div style={{ padding: "12px 14px", borderBottom: "1px solid var(--border)" }}>
-          <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650 }}>{request.title}</div>
+          <div style={{ color: "var(--text)", fontSize: 14, fontWeight: 650 }}>{headerTitle}</div>
           <div style={{ marginTop: 3, color: "var(--text-dim)", fontSize: 11, fontFamily: "var(--font-mono)" }}>{t("chat.extensionRequest")}</div>
         </div>
 
@@ -1666,25 +1675,135 @@ function ExtensionDialog({
           )}
           {request.method === "select" && (
             <div style={{ display: "grid", gap: 8 }}>
-              {request.options.map((option) => (
+              {request.options.map((option, row) => {
+                if (multiSelect) {
+                  // A checkbox multi-select (ask tool with multi: true). Choice
+                  // rows [0, markableCount) toggle locally and stay open; meta
+                  // rows at/after markableCount are the "Other" row (closes so
+                  // the agent can follow up with an input) and the "Done" row
+                  // (submits and closes). Earlier this responded on every
+                  // toggle, which resolved the server-side request and made the
+                  // runtime re-issue it: the modal visibly flickered out and
+                  // back on each pick.
+                  const isChoice = row < (request.markableCount ?? 0);
+                  const checked = checkedRows.includes(row);
+                  if (isChoice) {
+                    return (
+                      <button
+                        key={`${row}:${option}`}
+                        type="button"
+                        role="checkbox"
+                        aria-checked={checked}
+                        onClick={() => {
+                          const next = checked
+                            ? checkedRows.filter((r) => r !== row)
+                            : [...checkedRows, row];
+                          setCheckedRows(next);
+                        }}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: 9,
+                          width: "100%",
+                          padding: "9px 10px",
+                          borderRadius: 7,
+                          border: `1px solid ${checked ? "color-mix(in srgb, var(--accent) 55%, var(--border))" : "var(--border)"}`,
+                          background: checked ? "color-mix(in srgb, var(--accent) 8%, var(--bg))" : "var(--bg-panel)",
+                          color: "var(--text)",
+                          cursor: "pointer",
+                          textAlign: "left",
+                          fontSize: 13,
+                        }}
+                      >
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            display: "grid",
+                            placeItems: "center",
+                            width: 16,
+                            height: 16,
+                            flexShrink: 0,
+                            border: `1px solid ${checked ? "var(--accent)" : "var(--text-dim)"}`,
+                            borderRadius: 4,
+                            background: checked ? "var(--accent)" : "transparent",
+                            color: "#fff",
+                            fontSize: 10,
+                            lineHeight: 1,
+                          }}
+                        >
+                          {checked && (
+                            <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                              <polyline points="2 5.2 4.1 7.2 8 2.8" />
+                            </svg>
+                          )}
+                        </span>
+                        <span style={{ minWidth: 0 }}>{option}</span>
+                      </button>
+                    );
+                  }
+                  // Meta row: "Done" (last) submits and closes; "Other" closes so
+                  // the agent can follow up with a free-text input.
+                  const isDone = row === request.options.length - 1;
+                  return (
+                    <button
+                      key={`${row}:${option}`}
+                      type="button"
+                      onClick={() => onRespond(request, { value: option })}
+                      style={{
+                        width: "100%",
+                        padding: "9px 10px",
+                        borderRadius: 7,
+                        border: isDone ? "1px solid var(--accent)" : "1px solid var(--border)",
+                        background: isDone ? "color-mix(in srgb, var(--accent) 10%, var(--bg-panel))" : "var(--bg-panel)",
+                        color: isDone ? "var(--accent)" : "var(--text)",
+                        cursor: "pointer",
+                        textAlign: "left",
+                        fontSize: 13,
+                        fontWeight: isDone ? 650 : 500,
+                      }}
+                    >
+                      {option}
+                    </button>
+                  );
+                }
+                return (
+                  <button
+                    key={option}
+                    onClick={() => onRespond(request, { value: option })}
+                    style={{
+                      width: "100%",
+                      padding: "9px 10px",
+                      borderRadius: 7,
+                      border: "1px solid var(--border)",
+                      background: "var(--bg-panel)",
+                      color: "var(--text)",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      fontSize: 13,
+                    }}
+                  >
+                    {option}
+                  </button>
+                );
+              })}
+              {multiSelect && (
                 <button
-                  key={option}
-                  onClick={() => onRespond(request, { value: option })}
+                  type="button"
+                  onClick={() => onRespond(request, { cancelled: true })}
                   style={{
-                    width: "100%",
-                    padding: "9px 10px",
-                    borderRadius: 7,
+                    marginTop: 2,
+                    padding: "7px 10px",
                     border: "1px solid var(--border)",
-                    background: "var(--bg-panel)",
-                    color: "var(--text)",
+                    borderRadius: 6,
+                    background: "var(--bg)",
+                    color: "var(--text-muted)",
                     cursor: "pointer",
-                    textAlign: "left",
-                    fontSize: 13,
+                    fontSize: 12,
                   }}
                 >
-                  {option}
+                  {t("chat.cancel")}
                 </button>
-              ))}
+              )}
             </div>
           )}
           {request.method === "input" && (

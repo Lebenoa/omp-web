@@ -108,6 +108,13 @@ interface ExtensionRunnerLike {
 type DialogOptionsLike = {
   signal?: AbortSignal;
   timeout?: number;
+  /** Select-dialog display metadata; forwarded to the browser by rpc-manager. */
+  initialIndex?: number;
+  outline?: boolean;
+  helpText?: string;
+  selectionMarker?: "radio" | "checkbox";
+  checkedIndices?: number[];
+  markableCount?: number;
 };
 
 type WidgetOptionsLike = {
