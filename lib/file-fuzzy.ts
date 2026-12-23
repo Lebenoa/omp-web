@@ -3,12 +3,14 @@
 // with the TUI's scoreEntry ladder, and completions insert "@relative/path ".
 
 export interface AtQueryMatch {
-  /** Index of the "@" character in the text */
+  /** Index of the trigger character ("@", "$" or "#") in the text */
   start: number;
-  /** Text typed after the "@" (quotes stripped); may be empty */
+  /** Text typed after the trigger (quotes stripped); may be empty */
   query: string;
   /** True when the token uses the @"..." quoted form */
   quoted: boolean;
+  /** Which scope opened the menu: @ files, $ model roles, # skills. */
+  sigil: "@" | "$" | "#";
 }
 
 export interface FileIndexEntry {
@@ -18,29 +20,66 @@ export interface FileIndexEntry {
 }
 
 /**
+ * Detect the scope token immediately before the cursor: @ files, $ model
+ * roles, # skills (in that priority). The trigger must be at the start of the
+ * text or preceded by whitespace (same rule as the TUI), so emails like
+ * foo@bar never trigger. Supports the in-progress quoted form @"my dir/fi so
+ * drill-down into space-containing paths keeps working ($ and # seldom need
+ * it, but the symmetric form costs nothing).
+ */
+export function extractSigilQuery(textBeforeCursor: string): AtQueryMatch | null {
+  for (const sigil of ["@", "$", "#"] as const) {
+    const match = extractSigilFor(textBeforeCursor, sigil);
+    if (match) return match;
+  }
+  return null;
+}
+
+function extractSigilFor(textBeforeCursor: string, sigil: "@" | "$" | "#"): AtQueryMatch | null {
+  // In a RegExp constructor string a bare "$" is the end anchor, so the dollar
+  // sigil needs an extra backslash (template `\\` + `$` -> `\$`).
+  const esc = sigil === "$" ? "\\" : "";
+  const quoted = new RegExp(`(?:^|\\s)${esc}${sigil}"([^"\\n]*)$`).exec(textBeforeCursor);
+  if (quoted) {
+    return {
+      start: textBeforeCursor.length - (quoted[1].length + 2),
+      query: quoted[1],
+      quoted: true,
+      sigil,
+    };
+  }
+  const plain = new RegExp(`(?:^|\\s)${esc}${sigil}([^\\s"]*)$`).exec(textBeforeCursor);
+  if (plain) {
+    return {
+      start: textBeforeCursor.length - (plain[1].length + 1),
+      query: plain[1],
+      quoted: false,
+      sigil,
+    };
+  }
+  return null;
+}
+
+/**
  * Detect an @ file token immediately before the cursor. The @ must be at the
  * start of the text or preceded by whitespace (same rule as the TUI), so
  * emails like foo@bar never trigger. Supports the in-progress quoted form
  * @"my dir/fi so drill-down into space-containing paths keeps working.
  */
 export function extractAtQuery(textBeforeCursor: string): AtQueryMatch | null {
-  const quoted = /(?:^|\s)@"([^"\n]*)$/.exec(textBeforeCursor);
-  if (quoted) {
-    return {
-      start: textBeforeCursor.length - (quoted[1].length + 2),
-      query: quoted[1],
-      quoted: true,
-    };
-  }
-  const plain = /(?:^|\s)@([^\s"]*)$/.exec(textBeforeCursor);
-  if (plain) {
-    return {
-      start: textBeforeCursor.length - (plain[1].length + 1),
-      query: plain[1],
-      quoted: false,
-    };
-  }
-  return null;
+  return extractSigilQuery(textBeforeCursor);
+}
+
+export interface SigilInsertion {
+  text: string;
+  cursorOffset: number;
+}
+
+/** Completion text for $ (role) and # (skill) mentions, always closed with a space. */
+export function buildSigilInsertText(sigil: "$" | "#", word: string): SigilInsertion {
+  const needsQuotes = word.includes(" ") || word.includes('"');
+  const text = needsQuotes ? `${sigil}"${word}" ` : `${sigil}${word} `;
+  return { text, cursorOffset: text.length };
 }
 
 function pathDepth(p: string): number {

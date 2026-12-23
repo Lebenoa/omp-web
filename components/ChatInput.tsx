@@ -20,7 +20,7 @@ import {
   isBase64ImageWithinLimits,
 } from "@/lib/image-attachments";
 import {
-  buildEntriesFromFiles, buildAtInsertText, extractAtQuery, filterFileEntries,
+  buildEntriesFromFiles, buildAtInsertText, extractSigilQuery, buildSigilInsertText, filterFileEntries,
   type AtQueryMatch, type FileIndexEntry,
 } from "@/lib/file-fuzzy";
 import { FolderIcon, getFileIcon } from "./FileIcons";
@@ -103,6 +103,12 @@ export interface ChatInputHandle {
   rekeyDraft: (previousKey: string, nextKey: string) => void;
   restoreSubmission: (text: string, images?: ChatDraftImage[], targetDraftKey?: string) => void;
 }
+
+/** One row of the scope menu: @ files, $ model roles, # skills. */
+export type MentionMatch =
+  | { kind: "file"; path: string; isDir: boolean }
+  | { kind: "role"; role: string; sub: string }
+  | { kind: "skill"; name: string };
 
 const TOOL_PRESETS = ["off", "default", "full"] as const;
 const TOOL_PRESET_MAP: Record<"off" | "default" | "full", "none" | "default" | "full"> = { off: "none", default: "default", full: "full" };
@@ -480,6 +486,10 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>(() => (
     draftKey ? draftImagesToAttachedImages(getDraft(draftKey)?.images) : []
   ));
+  // Pending $ role / # skill mentions picked from the scope menu. They are a
+  // visual affordance: the sigil token lives in the text, and a role pick
+  // already switched the session role, so these chips only mirror intent.
+  const [mentionChips, setMentionChips] = useState<Array<{ kind: "role" | "skill"; label: string }>>([]);
   const trimmedValue = value.trimStart();
   const bashMode = attachedImages.length === 0 && trimmedValue.startsWith("!");
   const bashExcluded = bashMode && trimmedValue.startsWith("!!");
@@ -497,6 +507,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     cwd: string;
     values: Record<string, boolean>;
   } | null>(null);
+  // Skill names for the # mention menu, loaded together with dormancy.
+  const [skillNames, setSkillNames] = useState<string[]>([]);
   const skillDormancy = cwd && skillDormancyState?.cwd === cwd
     ? skillDormancyState.values
     : {};
@@ -768,6 +780,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     setValue("");
     setAtQuery(null);
     setHistoryMenuOpen(false);
+    setMentionChips([]);
     if (draftKey) clearDraft(draftKey);
     if (draftKeyRef.current && draftKeyRef.current !== draftKey) clearDraft(draftKeyRef.current);
     clearImages();
@@ -890,7 +903,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       return;
     }
     const pos = cursor ?? text.length;
-    setAtQuery(extractAtQuery(text.slice(0, pos)));
+    setAtQuery(extractSigilQuery(text.slice(0, pos)));
   }, [cwd]);
 
   const atQueryText = atQuery?.query ?? null;
@@ -924,11 +937,35 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     return () => clearTimeout(timer);
   }, [needsServerSearch, atQueryText, cwd]);
 
-  const serverResultInUse = needsServerSearch
+const serverResultInUse = needsServerSearch
     && atServerResult !== null
     && atServerResult.cwd === cwd
     && atServerResult.query === atQueryText;
-  const atMatches: FileIndexEntry[] = serverResultInUse ? atServerResult.matches : atLocalMatches;
+  const fileMatches: FileIndexEntry[] = serverResultInUse ? atServerResult.matches : atLocalMatches;
+
+  // Scope menus: $ model roles and # skills share the @ menu machinery. Files
+  // keep their server-search path; roles/skills are small static lists.
+  const atSigil = atQuery?.sigil ?? "@";
+  const roleRows = (modelRoles ?? []).filter((role) => !role.hidden && role.resolved);
+  const roleMatches: MentionMatch[] = React.useMemo(() => {
+    const q = (atQueryText ?? "").toLowerCase();
+    if (atSigil !== "$" || !q || roleRows.length === 0) return [];
+    return roleRows
+      .filter((role) => role.role.toLowerCase().includes(q) || (role.resolved?.modelId ?? "").toLowerCase().includes(q))
+      .slice(0, 12)
+      .map((role) => ({ kind: "role", role: role.role, sub: role.resolved?.modelId ?? "" }));
+  }, [atQueryText, atSigil, roleRows]);
+  const skillMatches: MentionMatch[] = React.useMemo(() => {
+    const q = (atQueryText ?? "").toLowerCase();
+    if (atSigil !== "#" || !q || skillNames.length === 0) return [];
+    return skillNames
+      .filter((name) => name.toLowerCase().includes(q))
+      .slice(0, 12)
+      .map((name) => ({ kind: "skill", name }));
+  }, [atQueryText, atSigil, skillNames]);
+  const atMatches: MentionMatch[] = atSigil === "@"
+    ? fileMatches.map((entry) => ({ kind: "file", path: entry.path, isDir: entry.isDir }))
+    : atSigil === "$" ? roleMatches : skillMatches;
 
   // Open/reset the menu whenever the @token appears or changes (mirrors the
   // slash menu: Escape closes it, the next keystroke re-opens it).
@@ -980,7 +1017,17 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       });
   }, [atTokenActive, cwd]);
 
-  const applyAtCompletion = useCallback((entry: FileIndexEntry) => {
+  const addMentionChip = useCallback((kind: "role" | "skill", label: string) => {
+    setMentionChips((current) =>
+      current.some((chip) => chip.kind === kind && chip.label === label) ? current : [...current, { kind, label }],
+    );
+  }, []);
+
+  const removeMentionChip = useCallback((index: number) => {
+    setMentionChips((current) => current.filter((_, i) => i !== index));
+  }, []);
+
+  const applyMentionCompletion = useCallback((match: MentionMatch) => {
     if (!atQuery) return;
     const ta = textareaRef.current;
     const cursor = ta?.selectionStart ?? value.length;
@@ -992,14 +1039,24 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     if (atQuery.quoted && after.startsWith('"')) {
       after = after.slice(1);
     }
-    const insert = buildAtInsertText(entry.path, entry.isDir, atQuery.quoted);
+    const insert = match.kind === "file"
+      ? buildAtInsertText(match.path, match.isDir, atQuery.quoted)
+      : buildSigilInsertText(match.kind === "role" ? "$" : "#", match.kind === "role" ? match.role : match.name);
     const newValue = before + insert.text + after;
     const newPos = before.length + insert.cursorOffset;
     setValue(newValue);
     // setValue alone does not fire onChange — re-derive the token here. Files
     // end with a space (token closes, menu hides); directories end with "/"
     // before the caret (token stays open for drill-down into the directory).
-    setAtQuery(extractAtQuery(newValue.slice(0, newPos)));
+    setAtQuery(extractSigilQuery(newValue.slice(0, newPos)));
+    // Attach semantics: a picked $ role switches the session role for real,
+    // and the chip mirrors the intent; # skills tag the message with the name.
+    if (match.kind === "role") {
+      onRoleModelChange?.(match.role);
+      addMentionChip("role", match.role);
+    } else if (match.kind === "skill") {
+      addMentionChip("skill", match.name);
+    }
     requestAnimationFrame(() => {
       const el = textareaRef.current;
       if (!el) return;
@@ -1008,7 +1065,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       el.style.height = "auto";
       el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
     });
-  }, [atQuery, value]);
+  }, [atQuery, value, onRoleModelChange, addMentionChip]);
 
   useEffect(() => {
     if (atActiveIndex >= atMatches.length) {
@@ -1222,7 +1279,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         }
         if ((e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) && atMatches[atActiveIndex]) {
           e.preventDefault();
-          applyAtCompletion(atMatches[atActiveIndex]);
+          applyMentionCompletion(atMatches[atActiveIndex]);
           return;
         }
       }
@@ -1253,7 +1310,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         }
       }
     },
-    [isStreaming, onSteer, onFollowUp, onAbort, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyAtCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
+    [isStreaming, onSteer, onFollowUp, onAbort, slashMenuOpen, slashQuery, displayedSlashCommands, slashActiveIndex, applySlashCommand, sendQueued, handleSend, getNextSlashIndex, atMenuOpen, atQuery, atMatches, atActiveIndex, applyMentionCompletion, historyMenuOpen, inputHistory, historyActiveIndex, applyHistoryInput, value]
   );
 
   const handleInput = useCallback(() => {
@@ -1290,13 +1347,17 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }, [slashQuery, onLoadSlashCommands]);
 
   // Lazy-load skill dormancy (disable-model-invocation) each time the slash
-  // palette opens, so toggles made in the skills panel are reflected on the
-  // next open. Failures degrade silently to the unannotated palette.
+  // palette or the # skill mention menu opens, so toggles made in the skills
+  // panel are reflected on the next open. Failures degrade silently to the
+  // unannotated palette / an empty mention list.
   useEffect(() => {
-    if (!slashMenuOpen || !cwd) return;
+    if (!cwd) return;
+    const fromSlash = slashMenuOpen;
+    const fromHashMenu = atMenuOpen && atSigil === "#";
+    if (!fromSlash && !fromHashMenu) return;
     const requestCwd = cwd;
     let cancelled = false;
-    setSkillDormancyState({ cwd: requestCwd, values: {} });
+    if (fromSlash) setSkillDormancyState({ cwd: requestCwd, values: {} });
     fetch(`/api/skills?cwd=${encodeURIComponent(requestCwd)}`)
       .then((res) => {
         if (!res.ok) throw new Error(`skills fetch failed: ${res.status}`);
@@ -1306,6 +1367,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         if (cancelled) return;
         const dormancy: Record<string, boolean> = {};
         for (const skill of data.skills ?? []) dormancy[skill.name] = skill.disableModelInvocation;
+        setSkillNames((data.skills ?? []).map((skill) => skill.name));
         setSkillDormancyState({ cwd: requestCwd, values: dormancy });
       })
       .catch(() => {
@@ -1314,7 +1376,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
     return () => {
       cancelled = true;
     };
-  }, [slashMenuOpen, cwd]);
+  }, [slashMenuOpen, atMenuOpen, atSigil, cwd]);
 
   useEffect(() => {
     if (slashActiveIndex >= displayedSlashCommands.length) {
@@ -1354,8 +1416,8 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   }
 
   // omp's roles, in omp's own order, minus the ones it hides from its selector
-  // and the ones with nothing configured to switch to.
-  const roleRows = (modelRoles ?? []).filter((role) => !role.hidden && role.resolved);
+  // and the ones with nothing configured to switch to. roleRows is declared
+  // above with the mention menus so $ completion can reuse it.
   const activeRole = model
     ? roleRows.find((role) => role.resolved?.provider === model.provider && role.resolved?.modelId === model.modelId)
     : undefined;
@@ -1601,6 +1663,25 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
             }}
           >
             {compactError}
+          </div>
+        )}
+        {/* Mention chips: $ role / # skill picks mirror the sigil tokens in the text. */}
+        {mentionChips.length > 0 && (
+          <div style={{ display: "flex", gap: 6, marginBottom: 6, flexWrap: "wrap" }}>
+            {mentionChips.map((chip, i) => (
+              <span key={`${chip.kind}:${chip.label}`} style={{ display: "inline-flex", alignItems: "center", gap: 6, padding: "2px 6px 2px 8px", borderRadius: 999, border: "1px solid var(--border)", background: "var(--bg-subtle)", color: "var(--text-muted)", fontSize: 11.5, fontFamily: "var(--font-mono)" }}>
+                <span style={{ color: "var(--accent)" }}>{chip.kind === "role" ? "$" : "#"}</span>
+                {chip.label}
+                <button
+                  type="button"
+                  aria-label={`Remove ${chip.kind} mention ${chip.label}`}
+                  onClick={() => removeMentionChip(i)}
+                  style={{ display: "flex", alignItems: "center", justifyContent: "center", width: 14, height: 14, padding: 0, border: "none", background: "transparent", color: "var(--text-dim)", cursor: "pointer", borderRadius: "50%" }}
+                >
+                  <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" aria-hidden="true"><line x1="1" y1="1" x2="7" y2="7" /><line x1="7" y1="1" x2="1" y2="7" /></svg>
+                </button>
+              </span>
+            ))}
           </div>
         )}
         {/* Image previews */}
@@ -1874,6 +1955,16 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
             const truncatedHint = fileIndex?.truncated && !serverResultInUse
                ? (atQuery.query ? t("chat.searchingAll") : t("chat.indexTruncated"))
               : "";
+            const scopeLabel = atSigil === "$"
+              ? `Roles · ${matchCountLabel}`
+              : atSigil === "#"
+                ? `Skills · ${matchCountLabel}`
+                : t("chat.files", { label: matchCountLabel, hint: truncatedHint });
+            const scopeEmpty = atSigil === "$"
+              ? "No matching roles"
+              : atSigil === "#"
+                ? "No matching skills"
+                : (needsServerSearch && !serverResultInUse ? t("chat.searching") : t("chat.noMatchingFiles"));
             return (
               <div
                 style={{
@@ -1903,32 +1994,36 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                   }}
                 >
                   <span>
-                    {indexLoading
+                    {indexLoading && atSigil === "@"
                        ? t("chat.loadingFiles")
-                       : t("chat.files", { label: matchCountLabel, hint: truncatedHint })}
+                       : scopeLabel}
                   </span>
                    <span style={{ fontFamily: "var(--font-mono)" }}>{t("chat.tabEnter")}</span>
                 </div>
                 <div style={{ maxHeight: Math.max(0, atPlacement.maxHeight - 34), overflowY: "auto", padding: 4 }}>
                   {!indexLoading && atMatches.length === 0 ? (
                     <div style={{ padding: "6px 8px", fontSize: 12, color: "var(--text-dim)" }}>
-                       {needsServerSearch && !serverResultInUse ? t("chat.searching") : t("chat.noMatchingFiles")}
+                      {scopeEmpty}
                     </div>
                   ) : (
                     atMatches.map((entry, index) => {
                       const active = index === atActiveIndex;
-                      const name = entry.path.split("/").pop() ?? entry.path;
-                      const dirPrefix = entry.path.slice(0, entry.path.length - name.length);
+                      const name = entry.kind === "file"
+                        ? entry.path.split("/").pop() ?? entry.path
+                        : entry.kind === "role" ? entry.role : entry.name;
+                      const dirPrefix = entry.kind === "file"
+                        ? entry.path.slice(0, entry.path.length - (entry.path.split("/").pop()?.length ?? 0))
+                        : "";
                       return (
                         <button
-                          key={`${entry.isDir ? "d" : "f"}:${entry.path}`}
+                          key={entry.kind === "file" ? `f:${entry.path}` : entry.kind === "role" ? `r:${entry.role}` : `s:${entry.name}`}
                           ref={(node) => {
                             atItemRefs.current[index] = node;
                           }}
                           type="button"
                           onMouseDown={(e) => {
                             e.preventDefault();
-                            applyAtCompletion(entry);
+                            applyMentionCompletion(entry);
                           }}
                           onMouseEnter={() => setAtActiveIndex(index)}
                           style={{
@@ -1948,12 +2043,16 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
                           }}
                         >
                           <span style={{ flexShrink: 0, display: "flex", alignItems: "center" }}>
-                            {entry.isDir ? <FolderIcon size={14} /> : getFileIcon(name, 14)}
+                            {entry.kind === "file" ? (entry.isDir ? <FolderIcon size={14} /> : getFileIcon(name, 14))
+                              : entry.kind === "role"
+                                ? <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="4" stroke="currentColor" strokeWidth="1.4"/><circle cx="7" cy="7" r="1.4" fill="currentColor"/></svg>
+                                : <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M8 1.5 2.5 8h3.5L6 12.5 11.5 6H8L8 1.5Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/></svg>}
                           </span>
                           <span style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            {dirPrefix && <span style={{ color: "var(--text-dim)" }}>{dirPrefix}</span>}
+                            {entry.kind === "file" && dirPrefix && <span style={{ color: "var(--text-dim)" }}>{dirPrefix}</span>}
                             {name}
-                            {entry.isDir && <span style={{ color: "var(--text-dim)" }}>/</span>}
+                            {entry.kind === "file" && entry.isDir && <span style={{ color: "var(--text-dim)" }}>/</span>}
+                            {entry.kind === "role" && entry.sub && <span style={{ color: "var(--text-dim)" }}> · {entry.sub}</span>}
                           </span>
                         </button>
                       );
