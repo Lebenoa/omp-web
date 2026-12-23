@@ -313,6 +313,29 @@ function parseDefaultModel(models: Record<string, string>): { provider: string; 
   return { provider: selector.slice(0, slash), modelId: selector.slice(slash + 1) };
 }
 
+/**
+ * A persisted resume directive: `.` / `c` resumes by injecting omp's
+ * manual-continue system notice as a synthetic developer message, and that
+ * entry is what survives in the file (the shortcut itself writes nothing).
+ */
+const CONTINUE_NOTICE_PREFIX = "<system-notice>\nContinue";
+
+function isContinueDirectiveEntry(entry: SessionEntry): boolean {
+  if (entry.type !== "message") return false;
+  const msg = entry.message as { role?: unknown; synthetic?: unknown; userInitiated?: unknown; content?: unknown };
+  if (msg.role !== "developer" || msg.synthetic !== true || msg.userInitiated !== true) return false;
+  const text = typeof msg.content === "string"
+    ? msg.content
+    : Array.isArray(msg.content)
+      ? msg.content
+        .filter((b): b is { type: "text"; text: string } =>
+          typeof b === "object" && b !== null && (b as { type?: unknown }).type === "text" && typeof (b as { text?: unknown }).text === "string")
+        .map((b) => b.text)
+        .join("\n")
+      : "";
+  return text.trimStart().startsWith(CONTINUE_NOTICE_PREFIX);
+}
+
 export function buildSessionContext(
   entries: SessionEntry[],
   leafId?: string | null,
@@ -341,12 +364,30 @@ export function buildSessionContext(
     }
   }
 
+  // The most recent continue directive on this branch, if any: the persisted
+  // trace of a `.` / `c` resume. The banner shows it; the shortcut itself is
+  // invisible in the file.
+  let pendingContinue: SessionContext["pendingContinue"] = null;
+  {
+    const branchPath = collectBranchPath(entries, byId, leafId);
+    for (let i = branchPath.length - 1; i >= 0; i--) {
+      if (isContinueDirectiveEntry(branchPath[i])) {
+        pendingContinue = {
+          id: branchPath[i].id,
+          at: parseEntryTimestamp(branchPath[i].timestamp) ?? 0,
+        };
+        break;
+      }
+    }
+  }
+
   return {
     messages,
     entryIds,
     thinkingLevel: ompCtx.thinkingLevel ?? "off",
     configuredThinkingLevel: ompCtx.configuredThinkingLevel ?? ompCtx.thinkingLevel ?? "off",
     model: parseDefaultModel(ompCtx.models),
+    pendingContinue,
   };
 }
 

@@ -441,4 +441,6 @@ export interface SessionContext {
   thinkingLevel: string;
   configuredThinkingLevel: string;
   model: { provider: string; modelId: string } | null;
+  /** The most recent persisted resume directive (`.` / `c`), if the branch has one. */
+  pendingContinue: { id: string; at: number } | null;
 }

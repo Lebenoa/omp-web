@@ -101,6 +101,9 @@ function harness({ sessionId = "a", runtimeId = "runtime:r1" } = {}) {
     clearSessionContinuation: (...args) => effects.push(["clear", ...args]),
     onAttentionNeeded: (request) => effects.push(["attention", request]),
     onAgentEnd: (sessionId) => effects.push(["agentEnd", sessionId]),
+    continueShortcutLabel: () => "Continue",
+    isContinueBannerDismissed: () => false,
+    rememberContinueBannerDismissed: () => {},
     setTimeout: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id; },
     clearTimeout: (id) => timers.delete(id),
     fetch: async (url) => {
@@ -116,7 +119,7 @@ function harness({ sessionId = "a", runtimeId = "runtime:r1" } = {}) {
     },
   };
   for (const name of ["AgentRunning", "AgentPhase", "ExtensionDialog", "ExtensionCustomUi",
-    "ExtensionStatuses", "ExtensionWidgets", "CurrentModelOverride", "ContextUsage", "LastSignAt"]) {
+    "ExtensionStatuses", "ExtensionWidgets", "CurrentModelOverride", "ContextUsage", "LastSignAt", "ContinueBanner"]) {
     bindings[`set${name}`] = (value) => {
       state[name] = typeof value === "function" ? value(state[name]) : value;
       effects.push([name, state[name]]);

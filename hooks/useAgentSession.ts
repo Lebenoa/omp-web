@@ -14,7 +14,7 @@ import type {
 } from "@/lib/types";
 import { isBlockingExtensionUiRequest } from "@/lib/browser-notifications";
 import { normalizeToolCalls } from "@/lib/normalize";
-import { continueShortcutLabel } from "@/lib/continue-directives";
+import { continueShortcutLabel, isContinueBannerDismissed, rememberContinueBannerDismissed, type ContinueBanner } from "@/lib/continue-directives";
 import { stripAnsi } from "@/lib/ansi";
 import { canApplySessionIdentity, isPromptRejectedError, sendAgentCommand, type RuntimeSessionBinding } from "@/lib/agent-client";
 import { rememberSessionContinuation, clearSessionContinuation } from "@/lib/workspace-memory";
@@ -37,6 +37,7 @@ export interface SessionData {
     thinkingLevel: string;
     configuredThinkingLevel?: string;
     model: { provider: string; modelId: string } | null;
+    pendingContinue?: { id: string; at: number } | null;
   };
 }
 
@@ -438,8 +439,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const coldStartRef = useRef(false);
   // System-prompt banner for the latest resume shortcut (`.` / `c`): shown
   // above the transcript instead of inventing a user message the file lacks.
-  const [continueBanner, setContinueBanner] = useState<{ sessionId: string; at: number; text: string } | null>(null);
-  const dismissContinueBanner = useCallback(() => setContinueBanner(null), []);
+  // Survives reloads because it is re-derived from the persisted directive at
+  // every transcript load; the optimistic value only covers the pre-reload gap.
+  const [continueBanner, setContinueBanner] = useState<ContinueBanner | null>(null);
+  const continueBannerRef = useRef<ContinueBanner | null>(null);
+  continueBannerRef.current = continueBanner;
+  const dismissContinueBanner = useCallback(() => {
+    const banner = continueBannerRef.current;
+    setContinueBanner(null);
+    if (banner?.id) rememberContinueBannerDismissed(banner.sessionId, banner.id);
+  }, []);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
@@ -649,6 +658,18 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setActiveLeafId(d.leafId);
       setMessages(d.context.messages);
       setEntryIds(d.context.entryIds ?? []);
+      // Re-derive the continue banner from what actually persisted: the resume
+      // directive entry. Survives reloads; a dismissed directive stays hidden.
+      {
+        const pc = d.context?.pendingContinue ?? null;
+        if (pc) {
+          if (!isContinueBannerDismissed(sid, pc.id)) {
+            setContinueBanner({ sessionId: sid, id: pc.id, at: pc.at, text: continueShortcutLabel() });
+          }
+        } else {
+          setContinueBanner((current) => (current?.sessionId === sid ? null : current));
+        }
+      }
       setContextUsage(d.contextUsage ?? null);
       setCurrentModelOverride((current) => modelSwitchPendingRef.current ? current : null);
       setError(null);
@@ -1438,7 +1459,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
             }
             return prev;
           });
-          setContinueBanner({ sessionId: sessionIdRef.current ?? "", at: Date.now(), text: continueShortcutLabel() });
+          setContinueBanner({ sessionId: sessionIdRef.current ?? "", id: null, at: Date.now(), text: continueShortcutLabel() });
         }
         break;
       case "agent_start":
