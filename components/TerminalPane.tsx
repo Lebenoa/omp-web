@@ -76,6 +76,17 @@ export function TerminalPane({ cwd, onExit }: Props) {
     const startingRows = dims?.rows ?? 24;
     term.resize(startingCols, startingRows);
 
+    // Ctrl+Shift+C (Cmd+Shift+C on mac): copy the terminal selection to the
+    // clipboard. Returning true consumes the key, so it never reaches the pty.
+    term.attachCustomKeyEventHandler((event) => {
+      if (!(event.shiftKey && (event.ctrlKey || event.metaKey) && event.code === "KeyC")) {
+        return false;
+      }
+      const selection = term.getSelection();
+      if (selection) copyToClipboard(selection);
+      return true;
+    });
+
     let output = "";
     const handleData = (data: string) => {
       output += data;
@@ -187,4 +198,28 @@ function decodeBase64(text: string): Uint8Array {
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes;
+}
+
+/** Copy a string to the clipboard; execCommand fallback for webviews without the async API (WebKitGTK). */
+function copyToClipboard(text: string): void {
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).catch(() => legacyCopy(text));
+    return;
+  }
+  legacyCopy(text);
+}
+
+function legacyCopy(text: string): void {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.style.position = "fixed";
+  ta.style.opacity = "0";
+  document.body.appendChild(ta);
+  ta.select();
+  try {
+    document.execCommand("copy");
+  } catch {
+    // clipboard unavailable
+  }
+  ta.remove();
 }
