@@ -389,7 +389,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [streamState, dispatch] = useReducer(streamReducer, { isStreaming: false, streamingMessage: null });
   const [agentRunning, setAgentRunning] = useState(false);
   const [bashRunning, setBashRunning] = useState(false);
-  const [pendingBash, setPendingBash] = useState<{ command: string; excludeFromContext: boolean } | null>(null);
+  const [pendingBash, setPendingBash] = useState<{ command: string; excludeFromContext: boolean; output?: string } | null>(null);
   const [modelNames, setModelNames] = useState<Record<string, string>>({});
   const [modelList, setModelList] = useState<ModelEntry[]>([]);
   const [modelError, setModelError] = useState<string | null>(null);
@@ -1268,6 +1268,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         bashRunningRef.current = false;
         setBashRunning(false);
         setPendingBash(null);
+        // Same bash-only lifecycle cleanup as executeBash's finally: a shell
+        // command can leave the wrapper reporting streaming after its file is
+        // reloaded, which would otherwise stick agentRunning and drop the next
+        // send; clear it unless a real prompt is in flight.
+        if (!rpcPromptPendingRef.current && !sdkAgentActiveRef.current) {
+          agentRunningRef.current = false;
+          setAgentRunning(false);
+        }
         return;
       } catch {
         // Keep polling while the page is mounted; network recovery is transparent.
@@ -1552,6 +1560,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setAgentPhase({ kind: "waiting_model" });
         break;
       }
+      case "bash_output": {
+        // Live stdout/stderr chunks of a running bash command, streamed by the
+        // RPC wrapper, appended to the pending panel so it reads as a terminal.
+        if (event && typeof event === "object" && "text" in event && typeof event.text === "string" && event.text.length > 0) {
+          const text = event.text;
+          setPendingBash((prev) => (prev ? { ...prev, output: `${prev.output ?? ""}${text}` } : prev));
+        }
+        setLastSignAt(Date.now());
+        break;
+      }
       case "tool_execution_start": {
         setLastSignAt(Date.now());
         const id = event.toolCallId as string;
@@ -1827,11 +1845,15 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const inputText = `${excludeFromContext ? "!!" : "!"}${command}`;
     bashRunningRef.current = true;
     setAutoFollowRef.current(true);
-    setPendingBash({ command, excludeFromContext });
+    setPendingBash({ command, excludeFromContext, output: "" });
     setBashRunning(true);
     try {
       const sid = sessionIdRef.current ?? session?.id ?? await ensureNewSession();
       if (!sid) throw new Error("Unable to create a session for the shell command");
+      // Live output chunks arrive over the session event stream, which is only
+      // open while a prompt runs — connect explicitly so an idle-composer
+      // shell command still streams to the panel.
+      void connectEvents(sid);
       await sendAgentCommand(sid, {
         type: "bash",
         command,
@@ -1847,6 +1869,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       bashRunningRef.current = false;
       setPendingBash(null);
       setBashRunning(false);
+      // A bash-only run emits agent_start but never agent_end, so the running
+      // flag would stick after the first shell command and silently drop every
+      // later send (the composer clears its input before onSend runs). Clear it
+      // unless a real prompt is still in flight.
+      if (!rpcPromptPendingRef.current && !sdkAgentActiveRef.current) {
+        agentRunningRef.current = false;
+        setAgentRunning(false);
+      }
     }
   }, [addNotice, ensureNewSession, loadSession, opts.chatInputRef, promoteNewSession, session]);
   executeBashRef.current = executeBash;
@@ -2406,6 +2436,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (agentState.state?.isBashRunning) {
             bashRunningRef.current = true;
             setBashRunning(true);
+            void connectEvents(sid);
             void waitForBashSettlement(sid);
           }
           if ((agentState.state?.subagents?.length ?? 0) > 0) {

@@ -1285,7 +1285,12 @@ export class AgentSessionWrapper {
         }
         const execution = this.inner.executeBash(
           command.command as string,
-          undefined,
+          // Live output: the SDK calls back with decoded chunks while the
+          // command runs; forward them so the browser can stream the panel
+          // (and follow it) instead of waiting for the final result.
+          (chunk) => {
+            if (chunk) this.emit({ type: "bash_output", text: chunk } as unknown as AgentEvent);
+          },
           { excludeFromContext: command.excludeFromContext as boolean | undefined },
         );
         notifyRunningChange();

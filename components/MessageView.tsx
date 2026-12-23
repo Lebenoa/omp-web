@@ -1385,6 +1385,29 @@ function ConsoleOutputPreview({
   const outputLines = normalizedLines.length === 1 && normalizedLines[0] === "" ? [] : normalizedLines;
   const statusLabel = pending ? t("chat.runningCommand") : isError ? "failed" : "";
 
+  // Follow-until-scroll-up: while a command streams we keep the live tail in
+  // view (tail -f style); scrolling the panel away from the bottom pauses the
+  // follow, and returning to the bottom re-arms it.
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const [follow, setFollow] = useState(true);
+  const wasPendingRef = useRef(false);
+  useEffect(() => {
+    if (pending && !wasPendingRef.current) setFollow(true);
+    wasPendingRef.current = pending;
+  }, [pending]);
+  useEffect(() => {
+    if (!pending || !follow) return;
+    const el = bodyRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [pending, follow, output]);
+  const handleOutputScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    if (!pending) return;
+    const el = e.currentTarget;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+    setFollow(nearBottom);
+  };
+
   return (
     <div className={`shell-output-preview${isError ? " is-error" : ""}${inset ? " is-inset" : ""}`}>
       <div className="shell-command-line">
@@ -1423,7 +1446,7 @@ function ConsoleOutputPreview({
           <span className="shell-output-label">Output</span>
           {statusLabel && <span className={`shell-output-status${isError ? " is-error" : pending ? " is-pending" : ""}`}>{statusLabel}</span>}
         </div>
-        <div className="shell-output-body" aria-live={pending ? "polite" : undefined}>
+        <div className="shell-output-body" ref={bodyRef} onScroll={handleOutputScroll} aria-live={pending ? "polite" : undefined}>
           {outputLines.length === 0 && !pending && (
             <span className="shell-output-empty">{t("i18n.noOutput")}</span>
           )}
@@ -2089,7 +2112,10 @@ function BashExecutionView({ message, sessionId }: { message: BashExecutionMessa
   const [loadingFull, setLoadingFull] = useState(false);
   const [fullError, setFullError] = useState<string | null>(null);
 
-  const isPending = !message.output && message.exitCode === undefined && !message.cancelled;
+  // Pending while the command runs, not while its output is empty: the live
+  // streaming panel carries a growing output with no exit code yet, and that
+  // must stay pending (pending cursor + tail follow) through the run.
+  const isPending = message.exitCode === undefined && !message.cancelled;
   const isError = message.cancelled || (message.exitCode !== undefined && message.exitCode !== 0);
   const fullOutputUrl = sessionId && message.fullOutputPath
     ? `/api/agent/${encodeURIComponent(sessionId)}/bash-output?path=${encodeURIComponent(message.fullOutputPath)}`
