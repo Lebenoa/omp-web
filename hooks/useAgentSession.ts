@@ -199,6 +199,11 @@ const AGENT_STATE_RECONCILE_MS = 15_000;
 const CONTEXT_USAGE_REFRESH_MS = 1000;
 const BASH_STATE_RECONCILE_MS = 1_000;
 const EVENT_STREAM_CONNECT_TIMEOUT_MS = 5_000;
+// First connection after a server restart cold-starts the session wrapper
+// (open + extension init) inside the events route. The route now responds
+// immediately and emits `connected` when ready, so give that unconfirmed
+// state a real budget instead of failing the send at 5s.
+const EVENT_STREAM_COLD_CONNECT_TIMEOUT_MS = 20_000;
 const MAX_NOTICES = 5;
 const NOTICE_VISIBLE_MS = 5000;
 const NOTICE_EXIT_ANIMATION_MS = 180;
@@ -427,6 +432,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const [sessionStatsOverride, setSessionStatsOverride] = useState<SessionStatsInfo | null>(null);
   const [extensionDialog, setExtensionDialog] = useState<ExtensionUiDialogRequest | null>(null);
   const [extensionCustomUi, setExtensionCustomUi] = useState<ExtensionUiCustomRequest | null>(null);
+  // True while the session wrapper may not exist yet (server restart, expired
+  // runtime handle). Events connections then get the cold-start budget.
+  const coldStartRef = useRef(false);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
@@ -844,6 +852,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     eventSourceRuntimeIdRef.current = runtimeIdRef.current;
 
     let cancel = () => {};
+    const connectTimeoutMs = coldStartRef.current || runtimeIdRef.current === null
+      ? EVENT_STREAM_COLD_CONNECT_TIMEOUT_MS
+      : EVENT_STREAM_CONNECT_TIMEOUT_MS;
     const promise = new Promise<EventStreamConnectionResult>((resolve) => {
       let settled = false;
       let receivedConnected = false;
@@ -856,7 +867,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         resolve({ status, source: es });
       };
-      const timeout = setTimeout(() => settle("timeout"), EVENT_STREAM_CONNECT_TIMEOUT_MS);
+      const timeout = setTimeout(() => settle("timeout"), connectTimeoutMs);
       cancel = () => settle("closed");
 
       es.onmessage = (e) => {
@@ -879,6 +890,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
           if (event.type === "connected") receivedConnected = true;
           if (event.type === "connected" && eventConnectionAttemptRef.current?.source === es) {
             eventConnectionAttemptRef.current.connected = true;
+            coldStartRef.current = false;
           }
           handleAgentEventRef.current?.(event);
           if (event.type === "connected") settle("connected");
@@ -926,11 +938,16 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     const requestedRuntimeId = runtimeIdRef.current;
     if (requestedRuntimeId) {
       const stateRes = await fetch(`/api/agent/${encodeURIComponent(requestedRuntimeId)}`);
-      if (stateRes.ok) {
+      if (!stateRes.ok) {
+        // Server unreachable or mid-restart: the wrapper may be gone. Give the
+        // following connection the cold-start budget instead of failing fast.
+        coldStartRef.current = true;
+      } else {
         const state = await stateRes.json() as { running?: boolean; state?: AgentStateResponse };
         if (!mountedRef.current || sessionIdRef.current !== sid) throw new Error("Session is no longer active");
         const stale = followRuntimeState(state.state, sid, requestedRuntimeId);
         if (!stale && !state.running) {
+          coldStartRef.current = true;
           if (!state.state?.sessionId) {
             // The handle died without a continuation record (server restart,
             // not idle shutdown), so the server cannot translate it back to a

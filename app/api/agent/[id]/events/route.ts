@@ -28,54 +28,70 @@ export async function GET(
   }
 
 
-  // Fast path: already-running session
-  let session = getRpcSession(id);
-  if (!session || !session.isAlive()) {
-    const filePath = await resolveSessionPath(id);
-    if (!filePath) {
-      return new Response("Session not found", { status: 404 });
-    }
-    try {
-      ({ session } = await startRpcSession(id, filePath, undefined));
-    } catch {
-      return new Response("Failed to start agent", { status: 500 });
-    }
-  }
-
   const stream = new ReadableStream({
     start(controller) {
       const encoder = new TextEncoder();
       const encode = (data: unknown) => {
-        const text = `data: ${JSON.stringify(data)}\n\n`;
-        controller.enqueue(encoder.encode(text));
-      };
-
-      // Send initial connected event
-      encode({ type: "connected", sessionId: session.sessionId, runtimeId: session.runtimeId });
-
-      const unsubscribe = session.onEvent((event) => {
-        const clientEvent = toClientEvent(event);
-        if (clientEvent) encode(clientEvent);
-      });
-
-      // Heartbeat every 30s to prevent server/proxy timeout (Next.js default ~120-150s)
-      const heartbeat = setInterval(() => {
+        // The browser may have disconnected while the wrapper was starting;
+        // enqueue can throw once the controller is closed.
         try {
-          controller.enqueue(encoder.encode(":\n\n"));
+          const text = `data: ${JSON.stringify(data)}\n\n`;
+          controller.enqueue(encoder.encode(text));
         } catch {
           // controller already closed
         }
-      }, 30_000);
-
-      // Cleanup when client disconnects
-      const cleanup = () => {
-        clearInterval(heartbeat);
-        unsubscribe();
-        controller.close();
       };
 
-      // Detect client disconnect via abort signal
-      req.signal?.addEventListener("abort", cleanup);
+      // Respond immediately, then initialize the wrapper inside the stream.
+      // The first request after a server restart cold-starts the session
+      // (open + extension init), which can take far longer than the client's
+      // connect timeout — a stream that only begins once that finishes made
+      // the browser give up before the HTTP response ever arrived. The
+      // `connected` frame below is the readiness signal; the client waits on
+      // it, not on the connection itself, so a slow cold start is now
+      // invisible: the connection is open, and the frame lands when ready.
+      void (async () => {
+        let session = getRpcSession(id);
+        if (!session || !session.isAlive()) {
+          try {
+            const filePath = await resolveSessionPath(id);
+            if (!filePath) {
+              encode({ type: "error", message: "Session not found" });
+              controller.close();
+              return;
+            }
+            ({ session } = await startRpcSession(id, filePath, undefined));
+          } catch {
+            encode({ type: "error", message: "Failed to start agent" });
+            controller.close();
+            return;
+          }
+        }
+        if (controller.desiredSize === null) return; // client disconnected
+
+        // Ready signal
+        encode({ type: "connected", sessionId: session.sessionId, runtimeId: session.runtimeId });
+
+        const unsubscribe = session.onEvent((event) => {
+          const clientEvent = toClientEvent(event);
+          if (clientEvent) encode(clientEvent);
+        });
+
+        // Heartbeat every 30s to prevent server/proxy timeout (Next.js default ~120-150s)
+        const heartbeat = setInterval(() => {
+          encode(":\n\n");
+        }, 30_000);
+
+        // Cleanup when client disconnects
+        const cleanup = () => {
+          clearInterval(heartbeat);
+          unsubscribe();
+          controller.close();
+        };
+
+        // Detect client disconnect via abort signal
+        req.signal?.addEventListener("abort", cleanup, { once: true });
+      })();
     },
   });
 
