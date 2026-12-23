@@ -450,6 +450,7 @@ function ImageViewer({ filePath, cwd, sourceSessionId }: Props) {
   const [size, setSize] = useState<number | null>(null);
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [annotating, setAnnotating] = useState(false);
   const esRef = useRef<EventSource | null>(null);
 
   const ext = getFileName(filePath).toLowerCase().split(".").pop() ?? "";
@@ -527,6 +528,21 @@ function ImageViewer({ filePath, cwd, sourceSessionId }: Props) {
           />
           {watching ? "live" : "static"}
         </span>
+        <button
+          onClick={() => setAnnotating((v) => !v)}
+          style={{
+            flexShrink: 0,
+            padding: "2px 10px",
+            borderRadius: 5,
+            border: "1px solid var(--border)",
+            background: annotating ? "var(--bg-selected)" : "var(--bg)",
+            color: annotating ? "var(--accent)" : "var(--text-muted)",
+            cursor: "pointer",
+            fontSize: 11,
+          }}
+        >
+          {annotating ? t("file.annotateDone") : t("file.annotate")}
+        </button>
         <DownloadLink filePath={filePath} sourceSessionId={sourceSessionId} />
       </div>
       <div
@@ -546,6 +562,17 @@ function ImageViewer({ filePath, cwd, sourceSessionId }: Props) {
       >
         {error ? (
           <div style={{ color: "#f87171", fontSize: 13 }}>{error}</div>
+        ) : annotating ? (
+          <ImageAnnotator
+            src={src}
+            saveDirectory={getFileDirectory(filePath)}
+            saveName={`${getFileName(filePath).replace(/\.[^.]+$/, "")}-annotated.png`}
+            onSaved={() => {
+              setAnnotating(false);
+              setBust((b) => b + 1);
+            }}
+            onClose={() => setAnnotating(false)}
+          />
         ) : (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -563,6 +590,351 @@ function ImageViewer({ filePath, cwd, sourceSessionId }: Props) {
               boxShadow: "0 2px 8px rgba(0,0,0,0.15)",
             }}
           />
+        )}
+      </div>
+    </div>
+  );
+}
+
+type AnnTool = "rect" | "ellipse" | "arrow" | "text" | "free";
+
+type AnnShape =
+  | { kind: "rect" | "ellipse" | "arrow"; x1: number; y1: number; x2: number; y2: number; color: string; width: number }
+  | { kind: "text"; x: number; y: number; text: string; color: string; size: number }
+  | { kind: "free"; points: Array<{ x: number; y: number }>; color: string; width: number };
+
+const ANN_COLORS = ["#ef4444", "#3b82f6", "#f59e0b", "#22c55e", "#ffffff"];
+
+function shapeSvg(s: AnnShape, i: string | number): React.ReactNode {
+  const key = `s-${i}`;
+  if (s.kind === "rect") {
+    const boxStroke = { stroke: s.color, strokeWidth: s.width, fill: "none", strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+    return <rect key={key} x={Math.min(s.x1, s.x2)} y={Math.min(s.y1, s.y2)} width={Math.abs(s.x2 - s.x1)} height={Math.abs(s.y2 - s.y1)} {...boxStroke} />;
+  }
+  if (s.kind === "ellipse") {
+    const boxStroke = { stroke: s.color, strokeWidth: s.width, fill: "none", strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+    return <ellipse key={key} cx={(s.x1 + s.x2) / 2} cy={(s.y1 + s.y2) / 2} rx={Math.abs(s.x2 - s.x1) / 2} ry={Math.abs(s.y2 - s.y1) / 2} {...boxStroke} />;
+  }
+  if (s.kind === "arrow") {
+    const boxStroke = { stroke: s.color, strokeWidth: s.width, fill: "none", strokeLinecap: "round" as const, strokeLinejoin: "round" as const };
+    const angle = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
+    const head = 14;
+    const p1 = { x: s.x2 - head * Math.cos(angle - 0.38), y: s.y2 - head * Math.sin(angle - 0.38) };
+    const p2 = { x: s.x2 - head * Math.cos(angle + 0.38), y: s.y2 - head * Math.sin(angle + 0.38) };
+    return (
+      <g key={key}>
+        <line x1={s.x1} y1={s.y1} x2={s.x2} y2={s.y2} {...boxStroke} />
+        <polygon points={`${s.x2},${s.y2} ${p1.x},${p1.y} ${p2.x},${p2.y}`} fill={s.color} />
+      </g>
+    );
+  }
+  if (s.kind === "text") {
+    return (
+      <text key={key} x={s.x} y={s.y} fill={s.color} fontSize={s.size} fontFamily="var(--font-mono)" stroke="none">
+        {s.text}
+      </text>
+    );
+  }
+  if (s.kind === "free") {
+    const points = s.points.map((p) => `${p.x},${p.y}`).join(" ");
+    return (
+      <polyline
+        key={key}
+        points={points}
+        stroke={s.color}
+        strokeWidth={s.width}
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    );
+  }
+  return null;
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  const { promise, resolve, reject } = Promise.withResolvers<HTMLImageElement>();
+  const img = new Image();
+  img.onload = () => resolve(img);
+  img.onerror = () => reject(new Error("Failed to load image for export"));
+  img.src = src;
+  return promise;
+}
+
+function drawShapeCanvas(ctx: CanvasRenderingContext2D, s: AnnShape): void {
+  ctx.strokeStyle = s.color;
+  ctx.fillStyle = s.color;
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (s.kind === "rect" || s.kind === "ellipse" || s.kind === "arrow" || s.kind === "free") {
+    ctx.lineWidth = s.width;
+  }
+  if (s.kind === "rect") {
+    ctx.strokeRect(Math.min(s.x1, s.x2), Math.min(s.y1, s.y2), Math.abs(s.x2 - s.x1), Math.abs(s.y2 - s.y1));
+  } else if (s.kind === "ellipse") {
+    ctx.beginPath();
+    ctx.ellipse((s.x1 + s.x2) / 2, (s.y1 + s.y2) / 2, Math.abs(s.x2 - s.x1) / 2, Math.abs(s.y2 - s.y1) / 2, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (s.kind === "arrow") {
+    ctx.beginPath();
+    ctx.moveTo(s.x1, s.y1);
+    ctx.lineTo(s.x2, s.y2);
+    ctx.stroke();
+    const angle = Math.atan2(s.y2 - s.y1, s.x2 - s.x1);
+    const head = 14;
+    ctx.beginPath();
+    ctx.moveTo(s.x2, s.y2);
+    ctx.lineTo(s.x2 - head * Math.cos(angle - 0.38), s.y2 - head * Math.sin(angle - 0.38));
+    ctx.lineTo(s.x2 - head * Math.cos(angle + 0.38), s.y2 - head * Math.sin(angle + 0.38));
+    ctx.closePath();
+    ctx.fill();
+  } else if (s.kind === "text") {
+    ctx.font = `${s.size}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+    ctx.textBaseline = "top";
+    ctx.fillText(s.text, s.x, s.y);
+  } else if (s.kind === "free") {
+    ctx.beginPath();
+    for (let i = 0; i < s.points.length; i++) {
+      const p = s.points[i];
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    }
+    ctx.stroke();
+  }
+}
+
+function ImageAnnotator({ src, saveDirectory, saveName, onSaved, onClose }: {
+  src: string;
+  saveDirectory: string;
+  saveName: string;
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [natural, setNatural] = useState<{ w: number; h: number } | null>(null);
+  const [shapes, setShapes] = useState<AnnShape[]>([]);
+  const [draft, setDraft] = useState<AnnShape | null>(null);
+  const [tool, setTool] = useState<AnnTool>("rect");
+  const [color, setColor] = useState(ANN_COLORS[0]);
+  const [width, setWidth] = useState(2);
+  const [textDraft, setTextDraft] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const dragRef = useRef<{ start: { x: number; y: number }; points: Array<{ x: number; y: number }> } | null>(null);
+
+  useEffect(() => {
+    const img = new Image();
+    img.onload = () => setNatural({ w: img.naturalWidth, h: img.naturalHeight });
+    img.src = src;
+  }, [src]);
+
+  const toImagePoint = (e: React.PointerEvent): { x: number; y: number } => {
+    const el = wrapRef.current;
+    if (!el || !natural) return { x: 0, y: 0 };
+    const rect = el.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) * natural.w) / rect.width,
+      y: ((e.clientY - rect.top) * natural.h) / rect.height,
+    };
+  };
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    if (!natural) return;
+    if (tool === "text") {
+      const p = toImagePoint(e);
+      setTextDraft({ x: p.x, y: p.y, text: "" });
+      return;
+    }
+    const p = toImagePoint(e);
+    dragRef.current = { start: p, points: [p] };
+    if (tool === "free") {
+      setDraft({ kind: "free", points: [p], color, width });
+    } else {
+      setDraft({ kind: tool, x1: p.x, y1: p.y, x2: p.x, y2: p.y, color, width });
+    }
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!dragRef.current || !draft || draft.kind === "text") return;
+    const p = toImagePoint(e);
+    if (draft.kind === "free") {
+      dragRef.current.points.push(p);
+      setDraft({ ...draft, points: [...dragRef.current.points] });
+      return;
+    }
+    setDraft({ ...draft, x2: p.x, y2: p.y });
+  };
+
+  const onPointerUp = () => {
+    if (draft && dragRef.current) {
+      if (draft.kind !== "free" || draft.points.length > 1) {
+        setShapes((prev) => [...prev, draft]);
+      }
+    }
+    dragRef.current = null;
+    setDraft(null);
+  };
+
+  const commitText = () => {
+    if (textDraft && textDraft.text.trim()) {
+      setShapes((prev) => [...prev, { kind: "text", x: textDraft.x, y: textDraft.y, text: textDraft.text.trim(), color, size: 16 }]);
+    }
+    setTextDraft(null);
+  };
+
+  const save = async () => {
+    if (!natural || saving) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = natural.w;
+      canvas.height = natural.h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable");
+      const imgEl = await loadImageElement(src);
+      ctx.drawImage(imgEl, 0, 0);
+      for (const s of shapes) drawShapeCanvas(ctx, s);
+      const { promise: blobPromise, resolve: resolveBlob, reject: rejectBlob } = Promise.withResolvers<Blob>();
+      canvas.toBlob((b) => (b ? resolveBlob(b) : rejectBlob(new Error("PNG export failed"))), "image/png");
+      const blob = await blobPromise;
+      const formData = new FormData();
+      formData.append("files", new File([blob], saveName, { type: "image/png" }), saveName);
+      const res = await fetch(`/api/files/${encodeFilePathForApi(saveDirectory)}?type=upload&conflict=overwrite`, { method: "POST", body: formData });
+      const data = await res.json().catch(() => ({})) as { error?: string; uploaded?: string[] };
+      if (!res.ok || data.error) throw new Error(data.error ?? `HTTP ${res.status}`);
+      onSaved();
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toolButton = (tkey: AnnTool, glyph: React.ReactNode, label: string) => (
+    <button
+      key={tkey}
+      onClick={() => setTool(tkey)}
+      title={label}
+      aria-label={label}
+      style={{
+        width: 26,
+        height: 26,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        borderRadius: 5,
+        border: "1px solid var(--border)",
+        background: tool === tkey ? "var(--bg-selected)" : "var(--bg)",
+        color: tool === tkey ? "var(--accent)" : "var(--text-muted)",
+        cursor: "pointer",
+      }}
+    >
+      {glyph}
+    </button>
+  );
+
+  const toolGlyph = (kind: AnnTool) => {
+    const s = { stroke: "currentColor", strokeWidth: 1.6, fill: "none" };
+    switch (kind) {
+      case "rect": return <svg width="14" height="14" viewBox="0 0 14 14" {...s}><rect x="2" y="2" width="10" height="10" /></svg>;
+      case "ellipse": return <svg width="14" height="14" viewBox="0 0 14 14" {...s}><ellipse cx="7" cy="7" rx="6" ry="4" /></svg>;
+      case "arrow": return <svg width="14" height="14" viewBox="0 0 14 14" {...s}><line x1="2" y1="12" x2="12" y2="2" /><polyline points="6,2 12,2 12,8" /></svg>;
+      case "text": return <span style={{ fontSize: 13, fontWeight: 700, lineHeight: 1 }}>T</span>;
+      case "free": return <svg width="14" height="14" viewBox="0 0 14 14" {...s}><path d="M2 9 C4 2, 6 13, 9 7 S 12 5, 13 4" /></svg>;
+    }
+  };
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", width: "100%", height: "100%" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8, flexWrap: "wrap", justifyContent: "center" }}>
+        {(["rect", "ellipse", "arrow", "text", "free"] as AnnTool[]).map((tk) => toolButton(tk, toolGlyph(tk), `${t("file.annotateTool")} · ${tk}`))}
+        <span style={{ width: 1, height: 20, background: "var(--border)", display: "inline-block", margin: "0 4px" }} />
+        {ANN_COLORS.map((c) => (
+          <button
+            key={c}
+            onClick={() => setColor(c)}
+            aria-label={t("file.annotateColor")}
+            style={{
+              width: 18,
+              height: 18,
+              borderRadius: "50%",
+              background: c,
+              border: color === c ? "2px solid var(--accent)" : "1px solid var(--border)",
+              cursor: "pointer",
+              padding: 0,
+            }}
+          />
+        ))}
+        <select
+          value={width}
+          onChange={(e) => setWidth(Number(e.target.value))}
+          aria-label={t("file.annotateWidth")}
+          style={{ background: "var(--bg)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 5, fontSize: 11, padding: "3px 4px" }}
+        >
+          {[1, 2, 4, 8].map((w) => <option key={w} value={w}>{w}px</option>)}
+        </select>
+        <span style={{ width: 1, height: 20, background: "var(--border)", display: "inline-block", margin: "0 4px" }} />
+        <button onClick={() => setShapes((prev) => prev.slice(0, -1))} disabled={shapes.length === 0} title={t("file.annotateUndo")} style={{ padding: "3px 9px", borderRadius: 5, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text-muted)", cursor: shapes.length === 0 ? "default" : "pointer", fontSize: 11, opacity: shapes.length === 0 ? 0.5 : 1 }}>
+          {t("file.annotateUndo")}
+        </button>
+        <button onClick={() => setShapes([])} disabled={shapes.length === 0} title={t("file.annotateClear")} style={{ padding: "3px 9px", borderRadius: 5, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text-muted)", cursor: shapes.length === 0 ? "default" : "pointer", fontSize: 11, opacity: shapes.length === 0 ? 0.5 : 1 }}>
+          {t("file.annotateClear")}
+        </button>
+        <button onClick={() => void save()} disabled={saving || shapes.length === 0} title={t("file.annotateSave")} style={{ padding: "3px 14px", borderRadius: 5, border: "none", background: "var(--accent)", color: "#fff", cursor: saving || shapes.length === 0 ? "default" : "pointer", fontSize: 11, fontWeight: 600, opacity: saving || shapes.length === 0 ? 0.6 : 1 }}>
+          {saving ? "…" : t("file.annotateSave")}
+        </button>
+        <button onClick={onClose} title={t("file.annotateDone")} style={{ padding: "3px 9px", borderRadius: 5, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text-muted)", cursor: "pointer", fontSize: 11 }}>
+          {t("file.annotateDone")}
+        </button>
+      </div>
+      {saveError && <div style={{ color: "#f87171", fontSize: 12, marginBottom: 6 }}>{saveError}</div>}
+      <div
+        ref={wrapRef}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerLeave={onPointerUp}
+        style={{ position: "relative", display: "inline-block", cursor: tool === "text" ? "text" : "crosshair", touchAction: "none" }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- annotation source is a local API URL */}
+        <img src={src} alt={t("file.annotate")} draggable={false} style={{ display: "block", maxWidth: "min(100%, 1000px)", maxHeight: "62vh", objectFit: "contain", boxShadow: "0 2px 8px rgba(0,0,0,0.15)", userSelect: "none" }} />
+        {natural && (
+          <svg
+            width="100%"
+            height="100%"
+            viewBox={`0 0 ${natural.w} ${natural.h}`}
+            preserveAspectRatio="none"
+            style={{ position: "absolute", inset: 0, pointerEvents: "none" }}
+          >
+            {shapes.map((s, i) => shapeSvg(s, i))}
+            {draft && shapeSvg(draft, "draft")}
+          </svg>
+        )}
+        {textDraft && natural && wrapRef.current && (
+          (() => {
+            const rect = wrapRef.current.getBoundingClientRect();
+            const left = (textDraft.x / natural.w) * rect.width;
+            const top = (textDraft.y / natural.h) * rect.height;
+            return (
+              <div style={{ position: "absolute", left, top, zIndex: 5 }}>
+                <input
+                  autoFocus
+                  value={textDraft.text}
+                  onChange={(e) => setTextDraft({ ...textDraft, text: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitText();
+                    if (e.key === "Escape") setTextDraft(null);
+                  }}
+                  onBlur={commitText}
+                  placeholder="Label"
+                  style={{ width: 150, padding: "3px 6px", borderRadius: 5, border: "1px solid var(--accent)", background: "var(--bg)", color: "var(--text)", fontSize: 12 }}
+                />
+              </div>
+            );
+          })()
         )}
       </div>
     </div>
