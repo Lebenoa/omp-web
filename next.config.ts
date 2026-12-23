@@ -35,6 +35,11 @@ const nextConfig: NextConfig = {
     "@oh-my-pi/pi-tui",
     "@oh-my-pi/pi-utils",
   ],
+  experimental: {
+    // The proxy would otherwise truncate large request bodies at 10MB — sync
+    // archives (and any future upload) routinely exceed that.
+    proxyClientMaxBodySize: "512mb",
+  },
   webpack: (config, { isServer, nextRuntime }) => {
     if (!isServer || nextRuntime === "edge") {
       // instrumentation.ts has a Node-only dynamic import guarded by
