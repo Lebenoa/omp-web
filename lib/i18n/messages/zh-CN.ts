@@ -401,6 +401,7 @@ export const zhCNLocale: LocalePlugin = {
     "feedback.copyFailed": "复制工单失败",
     "feedback.copied": "工单已复制到剪贴板。",
     "feedback.delete": "删除",
+    "notices.dismiss": "忽略通知",
     "chat.refinePlan": "继续规划",
     "chat.approvePlan": "批准并实施",
     "chat.extensionInput": "扩展终端输入",

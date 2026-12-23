@@ -19,6 +19,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { useI18n } from "@/hooks/useI18n";
 import { TerminalPane } from "./TerminalPane";
 import { ShareDialog } from "./ShareDialog";
+import { GlobalNoticeSurface } from "./GlobalNoticeSurface";
 import { useIsMobile } from "@/hooks/useIsMobile";
 import { useViewportHeight } from "@/hooks/useViewportHeight";
 import { useVisualViewportHeight } from "@/hooks/useVisualViewportHeight";
@@ -1976,6 +1977,7 @@ export function AppShell() {
         onConfirm={() => void handleTrustProject()}
       />
     )}
+    <GlobalNoticeSurface />
     </>
   );
 }

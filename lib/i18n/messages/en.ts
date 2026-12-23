@@ -401,6 +401,7 @@ export const enLocale: LocalePlugin = {
     "feedback.copyFailed": "Unable to copy the ticket",
     "feedback.copied": "Ticket copied to the clipboard.",
     "feedback.delete": "Delete",
+    "notices.dismiss": "Dismiss notice",
     "chat.refinePlan": "Continue planning",
     "chat.approvePlan": "Approve and implement",
     "chat.extensionInput": "Extension terminal input",
