@@ -14,11 +14,13 @@ omp-web is the browser workspace for [omp (oh-my-pi)](https://github.com/can1357
 
 It is not a separate agent: omp-web runs omp's own SDK in-process and reads the exact same session files and settings as `omp`.
 
-## Many workspaces, at once
+## Many workspaces, at once (one shared engine)
 
-The terminal shows one conversation at a time. **omp-web runs several agents at once.**
+The terminal shows one conversation at a time. **omp-web runs several agents at once — inside a single process.**
 
-- **Parallel sessions** — open any number of sessions in tabs; each runs its own agent and streams live. The sidebar shows every running session, so two projects (or a session and its fork) can work side by side while you watch both.
+All sessions live in the same Bun server running omp's SDK. There is no server, model registry, or credential store per session: settings, auth, models, and extensions are shared by the engine, so ten open sessions cost ten *conversation contexts* in memory, not ten agents. Idle sessions are reaped after 10 minutes — only sessions actually running hold context. Parallelism here means a lot of independent conversations in view, not a lot of heavyweight processes.
+
+- **Parallel sessions** — open any number of sessions in tabs; each keeps its own conversation and streams live. The sidebar shows every running session, so two projects (or a session and its fork) can work side by side while you watch both. Opening extra sessions is cheap: it is more context in the same process, not another engine.
 - **Projects as workspaces** — sessions are grouped by project in the sidebar. Switch projects in one click; each project brings its own file tree, preview, and terminal pane.
 - **Chat beside the code** — transcript in the middle, file tree on the left, and a previewer (source, PDF, DOCX, XLSX, PPTX, images, audio/video) on the right. The execution panel above shows the live plan, the exact tool running now, and silence/loop/failure thresholds — while it happens.
 - **Worktrees without leaving the app** — switch a project's Git worktree (branch checkout) from the sidebar; new sessions and the Explorer follow the checkout.
@@ -305,6 +307,7 @@ The detail object contains `id`, `path`, `cwd`, optional `name`, pointer coordin
 ## Limitations
 
 - **One machine per server** — omp-web serves your local `~/.omp`; the phone-pairing and share links expect the same LAN/trusted network (or a reverse proxy with the password lock on).
+- **Parallel sessions share one engine** — memory scales with the *active* conversation contexts (idle sessions time out after 10 minutes), not with how many tabs are open; there is no per-session server or registry.
 - **Bun-only runtime** for the server half, because the omp SDK is published as TypeScript sources importing `bun:` builtins.
 - **Basic Auth is not TLS** — see [Password access](#password-access) before exposing the server beyond loopback.
 - **`NO_PROXY` is not honoured** by Bun's fetch for non-loopback hosts.
