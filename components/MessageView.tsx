@@ -10,7 +10,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, isHiddenAssistantBlock } from "@/lib/message-display";
 import { useDisplaySettings } from "@/hooks/useDisplaySettings";
-import { useBlockCollapseDefault } from "@/hooks/useBlockCollapse";
+import { useBlockCollapseDefault, useCardCollapse, type BlockKind } from "@/hooks/useBlockCollapse";
 import { parseUnifiedPatch, type SplitDiffCell } from "@/lib/patch";
 import { normalizeCustomPanelLines, parseAnsiLine, stripAnsi } from "@/lib/ansi";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
@@ -926,27 +926,14 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
     normalizedToolName.endsWith("_edit") ||
     normalizedToolName.includes("str_replace") ||
     normalizedToolName.includes("replace_editor");
-  // Edit tool cards honor their own default; a hand toggle wins.
-  const editCollapseDefault = useBlockCollapseDefault("edit");
-  const cardUserToggledRef = useRef(false);
-  const [expanded, setExpanded] = useState(isEditTool ? !editCollapseDefault : false);
-  // Bash defaults open — unless the settings default says otherwise. A pending
-  // command stays open so live output is never hidden behind a collapsed
-  // header. Once toggled by hand, the global default stops applying.
-  const bashCollapseDefault = useBlockCollapseDefault("bash");
-  const bashUserToggledRef = useRef(false);
-  const [bashExpanded, setBashExpanded] = useState(!bashCollapseDefault);
-  useEffect(() => {
-    if (bashUserToggledRef.current) return;
-    setBashExpanded(!bashCollapseDefault);
-  }, [bashCollapseDefault]);
-  useEffect(() => {
-    if (!isEditTool || cardUserToggledRef.current) return;
-    setExpanded(!editCollapseDefault);
-  }, [editCollapseDefault, isEditTool]);
+  const isBashTool = normalizedToolName === "bash" || normalizedToolName.startsWith("bash ") || normalizedToolName.endsWith(".bash") || normalizedToolName.endsWith("_bash");
+  // One collapse state per card, remembered per tool call: a hand toggle wins
+  // over the global default, across reloads. The kind follows the tool name so
+  // the settings default (edit / bash / tool) applies until the user toggles.
+  const cardKind: BlockKind = isEditTool ? "edit" : isBashTool ? "bash" : "tool";
+  const [collapsed, toggleCollapse] = useCardCollapse(cardKind, `${block.toolCallId}::${cardKind}`);
   const inputStr = JSON.stringify(block.input, null, 2);
   const isTodoTool = normalizedToolName === "todo" || normalizedToolName.endsWith(".todo") || normalizedToolName.endsWith("_todo");
-  const isBashTool = normalizedToolName === "bash" || normalizedToolName.startsWith("bash ") || normalizedToolName.endsWith(".bash") || normalizedToolName.endsWith("_bash");
   const isAskTool = normalizedToolName === "ask" || normalizedToolName === "ask-question" || normalizedToolName === "ask_question" || normalizedToolName.endsWith(".ask") || normalizedToolName.endsWith("_ask");
   const isCuaTool = normalizedToolName.includes("computer") || normalizedToolName.includes("cua") || normalizedToolName.includes("screenshot") || normalizedToolName.includes("playwright");
   const isPlanTool = normalizedToolName === "propose" || normalizedToolName.endsWith(".propose") || normalizedToolName.endsWith("_propose") || normalizedToolName === "plan" || normalizedToolName === "write_plan" || normalizedToolName.endsWith(".plan") || normalizedToolName.endsWith("_plan");
@@ -971,10 +958,10 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
 
   if (isBashTool) {
     const commandText = isRecord(block.input) && typeof block.input.command === "string" ? block.input.command : "";
-    // A pending command has no result yet: show its live output unless the
-    // collapse default is on — a user who sets bash collapsed wants the
-    // header only, not a forced-open stream.
-    const showBody = bashExpanded || (!result && !bashCollapseDefault);
+    // The card's own collapse state wins, even while the command is pending:
+    // a user who collapsed the card does not want a forced-open live stream
+    // (or its pulsing cursor) back.
+    const showBody = !collapsed;
     return (
       <div style={{
         borderRadius: 7,
@@ -983,10 +970,7 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
         border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid rgba(34,197,94,0.25)",
       }}>
         <button
-          onClick={() => {
-            bashUserToggledRef.current = true;
-            setBashExpanded((v) => !v);
-          }}
+          onClick={toggleCollapse}
           aria-expanded={showBody}
           style={TOOL_CARD_HEADER_STYLE}
         >
@@ -1017,7 +1001,7 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
   }
 
   if (isTodoTool && todoPhases) {
-    return <TodoChecklistPreview phases={todoPhases} />;
+    return <TodoChecklistPreview phases={todoPhases} cardId={block.toolCallId} />;
   }
 
   if (isAskTool) {
@@ -1046,11 +1030,8 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
     >
 
       <button
-        onClick={() => {
-          cardUserToggledRef.current = true;
-          setExpanded((v) => !v);
-        }}
-        aria-expanded={expanded}
+        onClick={toggleCollapse}
+        aria-expanded={!collapsed}
         style={TOOL_CARD_HEADER_STYLE}
       >
         <ToolBlockIcon toolName={block.toolName} isError={isError} />
@@ -1075,12 +1056,12 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
         {duration !== undefined && (
           <span style={{ fontSize: 11, color: "var(--text-dim)", flexShrink: 0, fontVariantNumeric: "tabular-nums" }}>{duration}s</span>
         )}
-        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: expanded ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>
+        <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="var(--text-dim)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0, transform: !collapsed ? "rotate(180deg)" : "none", transition: "transform 0.15s" }}>
           <polyline points="2 3.5 5 6.5 8 3.5" />
         </svg>
       </button>
 
-      {resultDiff && expanded && (
+      {resultDiff && !collapsed && (
         <div style={{ maxHeight: 560, overflowY: "auto", overflowX: "hidden", borderTop: "1px solid rgba(34,197,94,0.15)" }}>
           <PairedDiffResult diff={resultDiff} />
         </div>
@@ -1090,7 +1071,7 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
         <PairedResult text={resultText ?? ""} isEmpty={resultIsEmpty} isError />
       )}
 
-      {expanded && !hasStructuredPreview && (
+      {!collapsed && !hasStructuredPreview && (
         <pre
           style={{
             margin: 0,
@@ -1109,7 +1090,7 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
         </pre>
       )}
 
-      {expanded && result && !hasStructuredPreview && !isError && (
+      {!collapsed && result && !hasStructuredPreview && !isError && (
         <PairedResult
           text={resultText ?? ""}
           isEmpty={resultIsEmpty}
@@ -1326,16 +1307,8 @@ function isTodoPreviewStatus(value: unknown): value is TodoPreviewStatus {
   return value === "pending" || value === "in_progress" || value === "completed" || value === "abandoned" || value === "blocked";
 }
 
-function TodoChecklistPreview({ phases }: { phases: TodoPreviewPhase[] }) {
-  // Todo lists default open — unless the settings default says otherwise.
-  // Once toggled by hand, the global default stops applying.
-  const todoCollapseDefault = useBlockCollapseDefault("todo");
-  const todoUserToggledRef = useRef(false);
-  const [collapsed, setCollapsed] = useState(todoCollapseDefault);
-  useEffect(() => {
-    if (todoUserToggledRef.current) return;
-    setCollapsed(todoCollapseDefault);
-  }, [todoCollapseDefault]);
+function TodoChecklistPreview({ phases, cardId }: { phases: TodoPreviewPhase[]; cardId?: string }) {
+  const [collapsed, toggleCollapse] = useCardCollapse("todo", cardId ?? null);
   const totalTasks = phases.reduce((sum, phase) => sum + phase.tasks.length, 0);
   const completedTasks = phases.reduce(
     (sum, phase) => sum + phase.tasks.filter((task) => task.status === "completed").length,
@@ -1344,10 +1317,7 @@ function TodoChecklistPreview({ phases }: { phases: TodoPreviewPhase[] }) {
 
   return (
     <div className="todo-checklist-preview" role="list" aria-label={`Todo ${totalTasks} tasks`}>
-      <button type="button" className={`todo-checklist-header is-toggle`} aria-expanded={!collapsed} onClick={() => {
-          todoUserToggledRef.current = true;
-          setCollapsed((v) => !v);
-        }}>
+      <button type="button" className={`todo-checklist-header is-toggle`} aria-expanded={!collapsed} onClick={toggleCollapse}>
         <svg className="todo-checklist-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
           <path d="M5.5 3.25h7M5.5 7h7M5.5 10.75h7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
           <path d="m1.5 3.1 1 1 1.7-1.9M1.5 6.85l1 1 1.7-1.9M1.5 10.6l1 1 1.7-1.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
@@ -2232,14 +2202,10 @@ function AskToolResultCard({ block, result, isError }: {
   isError: boolean;
 }) {
   const { t } = useI18n();
-  // Ask cards honor the ask default; a hand toggle wins.
-  const askCollapseDefault = useBlockCollapseDefault("ask");
-  const askUserToggledRef = useRef(false);
-  const [expanded, setExpanded] = useState(!askCollapseDefault);
-  useEffect(() => {
-    if (askUserToggledRef.current) return;
-    setExpanded(!askCollapseDefault);
-  }, [askCollapseDefault]);
+  // Ask cards honor the ask default; a hand toggle wins and is remembered
+  // per card (keyed by tool call id).
+  const [collapsed, toggleCollapse] = useCardCollapse("ask", block.toolCallId);
+  const expanded = !collapsed;
   const html = isRecord(block.input) && typeof block.input.html === "string" ? block.input.html : "";
   const questionText = html ? stripHtmlText(html) : null;
   const resultText = toolResultText(result);
@@ -2268,10 +2234,7 @@ function AskToolResultCard({ block, result, isError }: {
         block={block}
         isError={isError}
         expanded={expanded}
-        onToggle={() => {
-          askUserToggledRef.current = true;
-          setExpanded((v) => !v);
-        }}
+        onToggle={toggleCollapse}
         snippet={questionText ? questionText.slice(0, 160) : (result ? undefined : null)}
         badge={badge}
       />
