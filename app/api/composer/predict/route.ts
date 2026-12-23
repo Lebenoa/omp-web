@@ -4,6 +4,7 @@ import {
   cfgComposerPredictionTimeoutMs,
 } from "@oh-my-pi/pi-coding-agent/modes/settings";
 import {
+  COMPOSER_PREDICTION_USAGE_PURPOSE,
   MAX_PREDICTION_CHOICES,
   parseComposerPrediction,
   parseComposerPredictions,
@@ -47,14 +48,27 @@ export async function POST(req: Request) {
       // fits — an unconditional cap could be rejected by the provider. The
       // reply is short because the prompt demands it (minimizeEffort).
       minimizeEffort: true,
+      // The SDK journals every billed attempt as a `model_usage` row under
+      // this purpose (same name the TUI's ComposerPredictionController uses),
+      // so predictions show up in /stats exactly like TUI ones.
+      purpose: COMPOSER_PREDICTION_USAGE_PURPOSE,
       signal: AbortSignal.timeout(timeoutMs),
     });
     const choices = alternatives
       ? (parseComposerPredictions(replyText, MAX_PREDICTION_CHOICES) ?? [])
       : parseComposerPrediction(replyText) ? [parseComposerPrediction(replyText)!] : [];
-    return NextResponse.json({ choices });
+    // Journal the offered alternatives in rank order so an acceptance can be
+    // recorded against this turn's history later (TUI parity).
+    const leafId = wrapper.inner.sessionManager.getLeafId();
+    const offerIds = leafId && choices.length
+      ? wrapper.inner.sessionManager.recordPredictionOffers(leafId, choices)
+      : undefined;
+    return NextResponse.json({
+      choices,
+      offerIds: offerIds ? Array.from(offerIds) : [],
+    });
   } catch {
     // Timeout, cancelled or a failed side turn: no prediction to show.
-    return NextResponse.json({ choices: [] });
+    return NextResponse.json({ choices: [], offerIds: [] });
   }
 }

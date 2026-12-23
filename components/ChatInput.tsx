@@ -560,7 +560,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   attachedImagesRef.current = attachedImages;
 
   // ── TUI-parity ghost text: post-turn next-prompt prediction + word completion ──
-  const [prediction, setPrediction] = useState<{ choices: string[]; index: number } | null>(null);
+  const [prediction, setPrediction] = useState<{ choices: string[]; index: number; offerIds: number[] } | null>(null);
   const [wordGhost, setWordGhost] = useState<string | null>(null);
   const [caretAtEnd, setCaretAtEnd] = useState(true);
   const caretAtEndRef = useRef(true);
@@ -627,12 +627,23 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   const acceptGhost = useCallback((key: "tab" | "right") => {
     const ta = textareaRef.current;
     if (prediction) {
-      const choice = prediction.choices[prediction.index];
+      const rank = prediction.index;
+      const choice = prediction.choices[rank];
       valueRef.current = choice;
       setValue(choice);
+      // TUI parity: record the inserted alternative in the session's
+      // prediction history (fire-and-forget; the session may be gone).
+      const offerId = prediction.offerIds[rank];
+      if (offerId !== undefined) {
+        void fetch("/api/composer/predict/accept", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId, offerId }),
+        }).catch(() => {});
+      }
       if (key === "tab" && prediction.choices.length > 1) {
         // TUI parity: after inserting one, Tab picks the next alternative.
-        setPrediction({ choices: prediction.choices, index: (prediction.index + 1) % prediction.choices.length });
+        setPrediction({ choices: prediction.choices, index: (rank + 1) % prediction.choices.length, offerIds: prediction.offerIds });
       } else {
         setPrediction(null);
       }
@@ -647,7 +658,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
       setWordGhost(null);
       if (ta) ta.setSelectionRange(next.length, next.length);
     }
-  }, [prediction, wordGhost, value]);
+  }, [prediction, wordGhost, value, sessionId]);
 
   // Post-turn next-prompt prediction (TUI parity): when the session settles
   // and the composer is empty, ask once and show the reply as ghost text —
@@ -667,11 +678,14 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
         body: JSON.stringify({ sessionId }),
       })
         .then((res) => res.json().catch(() => ({ choices: [] as unknown[] })))
-        .then((data: { choices?: unknown }) => {
+        .then((data: { choices?: unknown; offerIds?: unknown }) => {
           const choices = Array.isArray(data.choices)
             ? data.choices.filter((c): c is string => typeof c === "string" && c.trim().length > 0)
             : [];
-          if (choices.length && caretAtEndRef.current) setPrediction({ choices, index: 0 });
+          const offerIds = Array.isArray(data.offerIds)
+            ? data.offerIds.filter((n): n is number => typeof n === "number" && Number.isInteger(n))
+            : [];
+          if (choices.length && caretAtEndRef.current) setPrediction({ choices, index: 0, offerIds });
         })
         .catch(() => {});
     }, 600);
