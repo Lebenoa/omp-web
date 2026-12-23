@@ -44,46 +44,70 @@ function parseTailEntries(lines: string[]): TailMessage[] {
   return entries;
 }
 
+function messageText(message: TailMessage): string {
+  const content = message.content;
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content
+      .filter((b): b is { type: "text"; text: string } =>
+        typeof b === "object" && b !== null && (b as { type?: unknown }).type === "text"
+        && typeof (b as { text?: unknown }).text === "string")
+      .map((b) => b.text)
+      .join("\n");
+  }
+  return "";
+}
+
+/** An assistant turn that produced a real answer — the conversation is complete. */
+function isAssistantAnswer(message: TailMessage): boolean {
+  if (message.role !== "assistant") return false;
+  return messageText(message).trim() !== "";
+}
+
+/** The killed-wrapper marker omp flushes: an aborted or errored tool result. */
+function isAbortedResult(message: TailMessage): boolean {
+  if (message.role !== "toolResult") return false;
+  if ((message as { isError?: unknown }).isError === true) return true;
+  return /^\[aborted\]/i.test(messageText(message).trimStart());
+}
+
 /**
- * Whether a session file tail is an interrupted run: the last user-authored
- * prompt (or manual-continue directive) has no completed text answer after it.
- * Mirrors omp's own unansweredPrompt classification — toolCall batches,
- * results and empty/thinking-only assistants after the prompt all mean the
- * turn never finished.
+ * Whether a session file tail is an interrupted run. The reliable evidence is
+ * the tail's *shape*, not the absence of text anywhere after the last prompt:
+ * a multi-turn run streams many text replies after the user's prompt, so
+ * "no assistant text" is a false negative for anything but single-prompt
+ * sessions. omp marks a cut turn itself — the `[aborted]` tool result and the
+ * empty trailing assistant a killed wrapper flushes — so the classifier looks
+ * for those signatures:
+ *
+ *   - last entry is an aborted/error tool result;
+ *   - last entry is a cut-off assistant (no text) whose predecessor is an
+ *     aborted tool result or a user/continue prompt;
+ *   - last entry is a bare user prompt or continue directive.
+ *
+ * A completed answer as the last entry (or a plain tool-result tail without
+ * abort markers) means the turn finished; a killed mid-batch run that never
+ * flushed its abort marker is not detectable from the file and is skipped.
  */
 export function isInterruptedTail(lines: string[]): boolean {
   const entries = parseTailEntries(lines);
+  if (entries.length === 0) return false;
 
-  let promptIdx = -1;
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const m = entries[i];
-    if (m.role === "user" && m.synthetic !== true && m.attribution !== "agent") {
-      promptIdx = i;
-      break;
-    }
-    if (m.role === "developer" && m.userInitiated === true) {
-      promptIdx = i;
-      break;
-    }
-  }
-  if (promptIdx === -1) return false;
+  const last = entries[entries.length - 1];
+  if (isAssistantAnswer(last)) return false;
+  if (last.role === "toolResult") return isAbortedResult(last);
 
-  for (let i = promptIdx + 1; i < entries.length; i++) {
-    const m = entries[i];
-    if (m.role !== "assistant") continue;
-    const content = m.content;
-    const hasAnswer = typeof content === "string"
-      ? content.trim() !== ""
-      : Array.isArray(content) && content.some(
-        (b): b is { type: "text"; text: string } =>
-          typeof b === "object" && b !== null
-          && (b as { type?: unknown }).type === "text"
-          && typeof (b as { text?: unknown }).text === "string"
-          && (b as { text: string }).text.trim() !== "",
-      );
-    if (hasAnswer) return false;
+  // Bare prompt / continue directive, or a cut-off assistant at the end.
+  if (last.role === "user") return last.synthetic !== true && last.attribution !== "agent";
+  if (last.role === "developer" && last.userInitiated === true) return true;
+  if (last.role === "assistant") {
+    const previous = entries[entries.length - 2];
+    if (!previous) return true; // nothing but a cut-off assistant
+    if (previous.role === "toolResult" && isAbortedResult(previous)) return true;
+    if (previous.role === "user" && previous.synthetic !== true && previous.attribution !== "agent") return true;
+    if (previous.role === "developer" && previous.userInitiated === true) return true;
   }
-  return true;
+  return false;
 }
 
 // Dedupe per (session, mtime): a sweep that error-exits must not hot-loop on
