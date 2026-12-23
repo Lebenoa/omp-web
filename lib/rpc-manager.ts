@@ -1498,6 +1498,19 @@ export class AgentSessionWrapper {
     }
   }
 
+  /** Resume an interrupted run, for the auto-resume sweep after a server restart. */
+  async resumeInterrupted(): Promise<void> {
+    if (this.promptRunning || this.inner.isStreaming) return;
+    this.promptRunning = true;
+    notifyRunningChange();
+    try {
+      await this.inner.resume();
+    } finally {
+      this.promptRunning = false;
+      notifyRunningChange();
+    }
+  }
+
   destroy(): void {
     if (!this._alive) return;
     this._alive = false;

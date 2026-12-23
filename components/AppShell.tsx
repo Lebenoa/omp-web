@@ -115,6 +115,18 @@ export function AppShell() {
       // Storage unavailable: keep the default open state.
     }
   }, []);
+  // dsh-style auto-resume: on page load, ask the server to resume sessions a
+  // restart cut mid-run. One POST per page load; the sweep is windowed and
+  // idempotent, and errors are silent (the sidebar's running-state poll shows
+  // whatever came back).
+  const autoResumeFiredRef = useRef(false);
+  useEffect(() => {
+    if (autoResumeFiredRef.current) return;
+    autoResumeFiredRef.current = true;
+    void fetch("/api/agent/resume-interrupted", { method: "POST" }).catch(() => {
+      // Server still coming up: the next page load retries.
+    });
+  }, []);
   const toggleProgressPanel = useCallback(() => {
     setProgressPanelOpen((open) => {
       const next = !open;
