@@ -438,9 +438,10 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   // True while the session wrapper may not exist yet (server restart, expired
   // runtime handle). Events connections then get the cold-start budget.
   const coldStartRef = useRef(false);
-  // Resume directives already surfaced as notices on this page (per directive
-  // id), so a load doesn't re-toast the same resume.
-  const notifiedContinueIdRef = useRef<string | null>(null);
+  // The persisted resume directive (`<system-notice>` entry), rendered above the
+  // transcript like a system notice in the conversation. Re-derived at every
+  // transcript load so it survives reloads; the latest directive wins.
+  const [continueBanner, setContinueBanner] = useState<{ sessionId: string; id: string; at: number; text: string } | null>(null);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
@@ -651,14 +652,14 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       setMessages(d.context.messages);
       setEntryIds(d.context.entryIds ?? []);
       // Re-derive the resume signal from what actually persisted: the resume
-      // directive entry. Surfaced once per directive id per page as a notice
-      // (the same shelf extension/MCP updates use), so a refresh after a
-      // restart always tells you the session resumed.
+      // directive entry. Rendered above the transcript like a system notice;
+      // survives reloads because it is re-derived at every load.
       {
         const pc = d.context?.pendingContinue ?? null;
-        if (pc && notifiedContinueIdRef.current !== pc.id) {
-          notifiedContinueIdRef.current = pc.id;
-          addNoticeRef.current({ type: "info", message: continueShortcutLabel() });
+        if (pc) {
+          setContinueBanner({ sessionId: sid, id: pc.id, at: pc.at, text: pc.text || continueShortcutLabel() });
+        } else {
+          setContinueBanner((current) => (current?.sessionId === sid ? null : current));
         }
       }
       setContextUsage(d.contextUsage ?? null);
@@ -1060,11 +1061,6 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
       },
     });
   }, []);
-  // Stable channel for callbacks that must not list addNotice in their deps
-  // (loadSession surfaces the resume notice; a direct reference would break
-  // addNotice's empty-dep memoization for the React compiler).
-  const addNoticeRef = useRef(addNotice);
-  addNoticeRef.current = addNotice;
   const appendCommandOutput = useCallback((text: string) => {
     const content = stripAnsi(text).trim();
     const message: CustomMessage = {
@@ -2630,6 +2626,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, subagents, todoPhases,
     notices: noticeState.visible, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
+    continueBanner,
     isAutoModelSelection: isNew && newSessionModel === null,
     agentPhase,
     isNew,

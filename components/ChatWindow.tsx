@@ -235,6 +235,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, subagents, todoPhases,
     notices, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
+    continueBanner,
     isAutoModelSelection,
     agentPhase,
     isNew,
@@ -725,6 +726,42 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
           <div style={{ minWidth: 0, padding: `0 ${CHAT_COLUMN_PADDING}px` }}>
             <div style={{ width: "100%", minWidth: 0, maxWidth: 820, margin: "0 auto" }}>
               <ExtensionWidgets widgets={aboveEditorWidgets} />
+
+              {continueBanner && continueBanner.sessionId === session?.id && (
+                <div
+                  role="status"
+                  style={{
+                    position: "sticky",
+                    top: 0,
+                    zIndex: 10,
+                    marginBottom: 10,
+                    border: "1px solid var(--border)",
+                    borderRadius: 8,
+                    overflow: "hidden",
+                    background: "var(--bg-panel)",
+                    color: "var(--text)",
+                    fontSize: 12,
+                    boxShadow: "0 8px 24px -16px rgba(15,23,42,0.35)",
+                  }}
+                >
+                  <div
+                    style={{
+                      padding: "4px 12px",
+                      background: "var(--bg-subtle)",
+                      borderBottom: "1px solid var(--border)",
+                      color: "var(--text-dim)",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: 10.5,
+                      letterSpacing: "0.04em",
+                    }}
+                  >
+                    &lt;system-notice&gt;
+                  </div>
+                  <div style={{ padding: "8px 12px", whiteSpace: "pre-wrap", lineHeight: 1.5, userSelect: "text" }}>
+                    {continueBanner.text}
+                  </div>
+                </div>
+              )}
 
             {(() => {
               // Anchor for live-tail detection: the last user message, or a
