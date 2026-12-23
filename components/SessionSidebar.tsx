@@ -11,6 +11,7 @@ import { DirectoryPicker } from "./DirectoryPicker";
 import { FileExplorer, type FileExplorerHandle } from "./FileExplorer";
 import { OmpWordmark } from "./OmpWordmark";
 import { GitPanel } from "./GitPanel";
+import { RemotesPanel } from "./RemotesPanel";
 
 declare global {
   interface Window {
@@ -471,6 +472,7 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
   const [worktreeState, setWorktreeState] = useState<WorktreeState | null>(null);
   const [wtDropdownOpen, setWtDropdownOpen] = useState(false);
   const [gitOpen, setGitOpen] = useState(false);
+  const [remotesOpen, setRemotesOpen] = useState(false);
   const [wtNewOpen, setWtNewOpen] = useState(false);
   const [wtNewBranch, setWtNewBranch] = useState("");
   const [wtError, setWtError] = useState<string | null>(null);
@@ -1076,6 +1078,30 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
               {t("sidebar.new")}
             </button>
             <button
+              onClick={() => setRemotesOpen(true)}
+              style={{
+                display: "flex", alignItems: "center", justifyContent: "center",
+                background: "var(--bg-hover)",
+                border: "1px solid var(--border)",
+                color: "var(--text-muted)",
+                cursor: "pointer",
+                width: 32, height: 32,
+                borderRadius: 7,
+                padding: 0,
+                flexShrink: 0,
+              }}
+              title={t("remotes.title")}
+              aria-label={t("remotes.title")}
+            >
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="6" cy="6" r="3" />
+                <circle cx="18" cy="6" r="3" />
+                <circle cx="12" cy="19" r="3" />
+                <path d="M6 9v3a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V9" />
+                <path d="M12 11v5" />
+              </svg>
+            </button>
+            <button
               onClick={() => loadSessions(false, true)}
               style={{
                 display: "flex", alignItems: "center", justifyContent: "center",
@@ -1119,6 +1145,9 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
 
       </div>
 
+      {remotesOpen && (
+        <RemotesPanel onClose={() => setRemotesOpen(false)} />
+      )}
 
       <div
         style={{
