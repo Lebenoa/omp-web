@@ -1,8 +1,8 @@
 name: CI
 
-# Guards the release pipeline: publish-npm.yml runs `bun install --frozen-lockfile`,
-# so a pull request that changes package.json without refreshing bun.lock breaks the
-# npm publish only after the tag has already been pushed. Catch it on the pull request.
+# Keeps the packaged build honest: `bun install --frozen-lockfile` + `bun run build`
+# fail on a pull request that changes package.json without refreshing bun.lock,
+# so the lockfile and the build are proven together on every PR and push.
 on:
   pull_request:
   push:

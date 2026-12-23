@@ -296,10 +296,3 @@ jobs:
             --title "omp-web $tag" \
             --notes "Updated oh-my-pi to v${OMP_VERSION}."
           echo "created=true" >> "$GITHUB_OUTPUT"
-
-      - name: Start npm publish for the release tag
-        if: steps.github_release.outputs.created == 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: v${{ steps.metadata.outputs.package_version }}
-        run: gh workflow run publish-npm.yml --repo "$GITHUB_REPOSITORY" --ref "$RELEASE_TAG" -f ref="$RELEASE_TAG"
