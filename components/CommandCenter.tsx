@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "@/hooks/useI18n";
 import { useTheme } from "@/hooks/useTheme";
-import { setCollapsedByDefault, useThinkingCollapseDefault } from "@/hooks/useThinkingCollapse";
+import { setBlockCollapsedDefault, useBlockCollapseDefault } from "@/hooks/useBlockCollapse";
 import type { SessionInfo } from "@/lib/types";
 
 interface CommandAction {
@@ -58,7 +58,7 @@ export function CommandCenter({
 }: CommandCenterProps) {
   const { t } = useI18n();
   const { toggleTheme } = useTheme();
-  const collapsedByDefault = useThinkingCollapseDefault();
+  const collapsedByDefault = useBlockCollapseDefault("thinking");
   const [query, setQuery] = useState("");
   const [sessions, setSessions] = useState<SessionInfo[] | null>(null);
   const [highlight, setHighlight] = useState(0);
@@ -133,7 +133,7 @@ export function CommandCenter({
       label: collapsedByDefault ? t("commandCenter.thinkingExpanded") : t("commandCenter.thinkingCollapsed"),
       run: () => {
         onClose();
-        setCollapsedByDefault(!collapsedByDefault);
+        setBlockCollapsedDefault("thinking", !collapsedByDefault);
       },
     });
     return list;

@@ -13,7 +13,7 @@ const jiti = createJiti(import.meta.url, {
 });
 const { MessageView } = await jiti.import("./MessageView.tsx");
 const { I18nProvider } = await jiti.import("../hooks/useI18n.tsx");
-const { setCollapsedByDefault } = await jiti.import("../hooks/useThinkingCollapse.ts");
+const { setBlockCollapsedDefault } = await jiti.import("../hooks/useBlockCollapse.ts");
 
 // Client-side render environment so component state, effects and
 // localStorage-backed preferences actually run.
@@ -61,7 +61,7 @@ const thinkingMessage = (thinking, isStreaming = true) => ({
 });
 
 test("collapsed streaming thinking shows a live last-line preview", async () => {
-  setCollapsedByDefault(true);
+  setBlockCollapsedDefault("thinking", true);
 
   await render(thinkingMessage("line one\nline two"), { isStreaming: true });
 
@@ -94,7 +94,7 @@ test("collapsed streaming thinking shows a live last-line preview", async () => 
 });
 
 test("expanded or non-streaming thinking never shows the preview", async () => {
-  setCollapsedByDefault(false);
+  setBlockCollapsedDefault("thinking", false);
 
   await render(thinkingMessage("first line\nsecond line"), { isStreaming: true });
   assert.equal(

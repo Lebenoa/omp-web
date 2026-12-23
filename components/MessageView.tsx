@@ -10,7 +10,7 @@ import { useTheme } from "@/hooks/useTheme";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, isHiddenAssistantBlock } from "@/lib/message-display";
 import { useDisplaySettings } from "@/hooks/useDisplaySettings";
-import { useThinkingCollapseDefault } from "@/hooks/useThinkingCollapse";
+import { useBlockCollapseDefault } from "@/hooks/useBlockCollapse";
 import { parseUnifiedPatch, type SplitDiffCell } from "@/lib/patch";
 import { normalizeCustomPanelLines, parseAnsiLine, stripAnsi } from "@/lib/ansi";
 import { TurnWrittenFiles } from "./TurnWrittenFiles";
@@ -808,7 +808,7 @@ function ThinkingBlock({ block, isStreaming, duration, sessionId, entryId, block
   blockIndex: number;
 }) {
   const { t } = useI18n();
-  const collapsedByDefault = useThinkingCollapseDefault();
+  const collapsedByDefault = useBlockCollapseDefault("thinking");
   const [collapsed, setCollapsed] = useState(false);
   // Once the user toggles this block by hand, the global default must not
   // fight their choice on later setting changes.
@@ -923,9 +923,16 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
     normalizedToolName.includes("str_replace") ||
     normalizedToolName.includes("replace_editor");
   const [expanded, setExpanded] = useState(isEditTool);
-  // Bash defaults open like today; pending runs stay open so live output is
-  // never hidden behind a collapsed header.
-  const [bashExpanded, setBashExpanded] = useState(true);
+  // Bash defaults open — unless the settings default says otherwise. A pending
+  // command stays open so live output is never hidden behind a collapsed
+  // header. Once toggled by hand, the global default stops applying.
+  const bashCollapseDefault = useBlockCollapseDefault("bash");
+  const bashUserToggledRef = useRef(false);
+  const [bashExpanded, setBashExpanded] = useState(!bashCollapseDefault);
+  useEffect(() => {
+    if (bashUserToggledRef.current) return;
+    setBashExpanded(!bashCollapseDefault);
+  }, [bashCollapseDefault]);
   const inputStr = JSON.stringify(block.input, null, 2);
   const isTodoTool = normalizedToolName === "todo" || normalizedToolName.endsWith(".todo") || normalizedToolName.endsWith("_todo");
   const isBashTool = normalizedToolName === "bash" || normalizedToolName.startsWith("bash ") || normalizedToolName.endsWith(".bash") || normalizedToolName.endsWith("_bash");
@@ -964,7 +971,10 @@ function ToolCallBlock({ block, result, duration }: { block: ToolCallContent; re
         border: isError ? "1px solid rgba(248,113,113,0.45)" : "1px solid rgba(34,197,94,0.25)",
       }}>
         <button
-          onClick={() => setBashExpanded((v) => !v)}
+          onClick={() => {
+            bashUserToggledRef.current = true;
+            setBashExpanded((v) => !v);
+          }}
           aria-expanded={showBody}
           style={TOOL_CARD_HEADER_STYLE}
         >
@@ -1302,7 +1312,15 @@ function isTodoPreviewStatus(value: unknown): value is TodoPreviewStatus {
 }
 
 function TodoChecklistPreview({ phases }: { phases: TodoPreviewPhase[] }) {
-  const [collapsed, setCollapsed] = useState(false);
+  // Todo lists default open — unless the settings default says otherwise.
+  // Once toggled by hand, the global default stops applying.
+  const todoCollapseDefault = useBlockCollapseDefault("todo");
+  const todoUserToggledRef = useRef(false);
+  const [collapsed, setCollapsed] = useState(todoCollapseDefault);
+  useEffect(() => {
+    if (todoUserToggledRef.current) return;
+    setCollapsed(todoCollapseDefault);
+  }, [todoCollapseDefault]);
   const totalTasks = phases.reduce((sum, phase) => sum + phase.tasks.length, 0);
   const completedTasks = phases.reduce(
     (sum, phase) => sum + phase.tasks.filter((task) => task.status === "completed").length,
@@ -1311,7 +1329,10 @@ function TodoChecklistPreview({ phases }: { phases: TodoPreviewPhase[] }) {
 
   return (
     <div className="todo-checklist-preview" role="list" aria-label={`Todo ${totalTasks} tasks`}>
-      <button type="button" className={`todo-checklist-header is-toggle`} aria-expanded={!collapsed} onClick={() => setCollapsed((v) => !v)}>
+      <button type="button" className={`todo-checklist-header is-toggle`} aria-expanded={!collapsed} onClick={() => {
+          todoUserToggledRef.current = true;
+          setCollapsed((v) => !v);
+        }}>
         <svg className="todo-checklist-icon" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
           <path d="M5.5 3.25h7M5.5 7h7M5.5 10.75h7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
           <path d="m1.5 3.1 1 1 1.7-1.9M1.5 6.85l1 1 1.7-1.9M1.5 10.6l1 1 1.7-1.9" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
