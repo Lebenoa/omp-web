@@ -439,6 +439,11 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
   const coldStartRef = useRef(false);
   const [extensionStatuses, setExtensionStatuses] = useState<ExtensionStatusItem[]>([]);
   const [extensionWidgets, setExtensionWidgets] = useState<ExtensionWidgetItem[]>([]);
+  // The model's tool call in flight: omp streams the growing arguments as
+  // `tool_stream_update` events while it emits, and the finished toolCall
+  // only lands in the transcript at message completion. Without a live card a
+  // large write/edit looks hung — mirror the TUI's growing partial view.
+  const [streamingTool, setStreamingTool] = useState<{ toolCallId: string; toolName: string; args: unknown } | null>(null);
   const [queuedMessages, setQueuedMessages] = useState<QueuedMessages>({ steering: [], followUp: [] });
   const [subagents, setSubagents] = useState<SubagentSnapshot[]>([]);
   // omp's live todo plan. Kept separately from the transcript copy so a refresh
@@ -1564,6 +1569,9 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         }
         if (msg) {
           dispatch({ type: "update", message: normalizeToolCalls(msg as AgentMessage) });
+          // The complete call is now in the streaming message: the live
+          // partial card is done.
+          if ((msg as { content?: unknown }).content) setStreamingTool(null);
         }
         setAgentPhase(null);
         break;
@@ -1596,6 +1604,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         } else if (completed) {
           setMessages((prev) => [...prev, normalizeToolCalls(completed)]);
         }
+        setStreamingTool(null);
         const sid = sessionIdRef.current;
         if (sid) void refreshContextUsage(sid);
         dispatch({ type: "reset" });
@@ -1612,8 +1621,27 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
         setLastSignAt(Date.now());
         break;
       }
+      case "tool_stream_update": {
+        // Growing arguments of the tool call the model is still emitting.
+        // update is the tool's openArgStream payload: raw JSON text for most
+        // tools, a richer object for a few (e.g. edit's {streaming, files}).
+        setLastSignAt(Date.now());
+        const id = event.toolCallId as string;
+        const name = event.toolName as string;
+        const args = (event as { update?: unknown }).update;
+        setStreamingTool((prev) => {
+          // A new call replaces the previous one; same id keeps growing.
+          return prev && prev.toolCallId === id
+            ? { ...prev, args }
+            : { toolCallId: id, toolName: name, args };
+        });
+        break;
+      }
       case "tool_execution_start": {
         setLastSignAt(Date.now());
+        // The call finished emitting and started running: the args card gives
+        // way to the execution state (progress panel / result at completion).
+        setStreamingTool(null);
         const id = event.toolCallId as string;
         const name = event.toolName as string;
         // Keep the arguments: the progress panel names the file/command being
@@ -2610,6 +2638,7 @@ export function useAgentSession(opts: UseAgentSessionOptions) {
     isCompacting, compactError, compactResult, currentModel, displayModel, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, subagents, todoPhases,
     notices: noticeState.visible, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
+    streamingTool,
     isAutoModelSelection: isNew && newSessionModel === null,
     agentPhase,
     isNew,

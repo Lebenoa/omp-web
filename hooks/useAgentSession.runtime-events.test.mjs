@@ -112,13 +112,17 @@ function harness({ sessionId = "a", runtimeId = "runtime:r1" } = {}) {
         state: { sessionId: bindings.sessionIdRef.current, runtimeId: bindings.runtimeIdRef.current },
       });
     },
+    setMessages: (fn) => {
+      state.messages = typeof fn === "function" ? fn(state.messages ?? []) : fn;
+      effects.push(["messages", state.messages]);
+    },
     dispatch: (action) => {
       effects.push(["dispatch", action]);
       state.stream = api.streamReducer(state.stream, action);
     },
   };
   for (const name of ["AgentRunning", "AgentPhase", "ExtensionDialog", "ExtensionCustomUi",
-    "ExtensionStatuses", "ExtensionWidgets", "CurrentModelOverride", "ContextUsage", "LastSignAt"]) {
+    "ExtensionStatuses", "ExtensionWidgets", "CurrentModelOverride", "ContextUsage", "LastSignAt", "StreamingTool"]) {
     bindings[`set${name}`] = (value) => {
       state[name] = typeof value === "function" ? value(state[name]) : value;
       effects.push([name, state[name]]);
@@ -701,4 +705,24 @@ test("a new run (agent_start again) may announce its own completion", () => {
   h.handleAgentEvent({ type: "agent_start" });
   assert.equal(h.notifyPromptStage(1), true);
   assert.equal(h.effects.filter(([kind]) => kind === "agentEnd").length, 2);
+});
+
+test("tool_stream_update grows the live tool card and message_end clears it", () => {
+  const h = harness({ sessionId: "a", runtimeId: "runtime:r1" });
+  h.handleAgentEvent({ type: "agent_start" });
+  h.handleAgentEvent({ type: "tool_stream_update", toolCallId: "call-1", toolName: "write", update: '{"path":"/tmp/x","content":"li' });
+  assert.deepEqual(h.state.StreamingTool, { toolCallId: "call-1", toolName: "write", args: '{"path":"/tmp/x","content":"li' });
+  // A later chunk for the same call keeps the card (same id), growing the args.
+  h.handleAgentEvent({ type: "tool_stream_update", toolCallId: "call-1", toolName: "write", update: '{"path":"/tmp/x","content":"line1"}' });
+  assert.deepEqual(h.state.StreamingTool, { toolCallId: "call-1", toolName: "write", args: '{"path":"/tmp/x","content":"line1"}' });
+  // A different call replaces the card.
+  h.handleAgentEvent({ type: "tool_stream_update", toolCallId: "call-2", toolName: "edit", update: { streaming: true, files: [] } });
+  assert.deepEqual(h.state.StreamingTool, { toolCallId: "call-2", toolName: "edit", args: { streaming: true, files: [] } });
+  // Execution start hands the story to the tool runner.
+  h.handleAgentEvent({ type: "tool_execution_start", toolCallId: "call-2", toolName: "edit" });
+  assert.equal(h.state.StreamingTool, null);
+  // And a completed message also clears any stale card.
+  h.handleAgentEvent({ type: "tool_stream_update", toolCallId: "call-3", toolName: "write", update: "{}" });
+  h.handleAgentEvent({ type: "message_end", message: { role: "assistant", content: [{ type: "toolCall", toolCallId: "call-3", toolName: "write", input: {} }] } });
+  assert.equal(h.state.StreamingTool, null);
 });

@@ -87,6 +87,26 @@ function phaseLabel(phase: AgentPhase, t: (key: string, params?: Record<string, 
 
 const CHAT_COLUMN_PADDING = 16;
 
+/** The growing arguments of the tool call the model is still emitting. */
+function streamArgsText(args: unknown): string {
+  if (typeof args === "string") return args;
+  if (args === null || args === undefined) return "";
+  if (typeof args === "object" && "arguments" in (args as Record<string, unknown>) && typeof (args as { arguments?: unknown }).arguments === "string") {
+    return (args as { arguments: string }).arguments;
+  }
+  try {
+    return JSON.stringify(args, null, 2);
+  } catch {
+    return String(args);
+  }
+}
+
+function streamArgsPreview(args: unknown): string {
+  const text = streamArgsText(args).trim();
+  if (!text) return "";
+  return text.length > 120 ? `…${text.slice(-120)}` : text;
+}
+
 function hasFinalAssistantAnswer(message: AgentMessage, options: DisplayOptions): boolean {
   if (message.role !== "assistant") return false;
   return splitFinalAssistantBlocks(message as AssistantMessage, options).answerBlocks.some((block) => (
@@ -235,6 +255,7 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
     isCompacting, compactError, compactResult, displayModel: displayModelValue, modelSwitching, sessionStats,
     slashCommands, slashCommandsLoading, queuedMessages, subagents, todoPhases,
     notices, extensionDialog, extensionCustomUi, extensionStatuses, extensionWidgets, respondToExtensionUi, sendExtensionCustomInput,
+    streamingTool,
     isAutoModelSelection,
     agentPhase,
     isNew,
@@ -906,6 +927,48 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
             })()}
             {streamState.isStreaming && streamState.streamingMessage && (
               <MessageView message={streamState.streamingMessage as AgentMessage} isStreaming modelNames={modelNames} cwd={messageCwd} onOpenFile={onOpenFile} />
+            )}
+
+            {streamingTool && !streamState.streamingMessage && !pendingBash && (
+              <div
+                style={{
+                  borderRadius: 7,
+                  overflow: "hidden",
+                  fontSize: 12,
+                  border: "1px solid rgba(34,197,94,0.25)",
+                  marginBottom: 12,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "7px 12px", background: "color-mix(in srgb, var(--bg-panel) 88%, var(--tool-bg))" }}>
+                  <span style={{ color: "#16a34a", fontFamily: "var(--font-mono)", fontWeight: 600, fontSize: 11, flexShrink: 0 }}>
+                    {streamingTool.toolName}
+                  </span>
+                  <span style={{ color: "var(--text-dim)", fontFamily: "var(--font-mono)", fontSize: 11, flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {streamArgsPreview(streamingTool.args)}
+                  </span>
+                  <span className="shell-output-status is-pending" style={{ flexShrink: 0, fontSize: 10 }}>
+                    {t("chat.runningCommand")}
+                  </span>
+                </div>
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: "8px 12px",
+                    borderTop: "1px solid color-mix(in srgb, var(--border) 70%, transparent)",
+                    background: "var(--tool-bg)",
+                    color: "var(--text-muted)",
+                    fontSize: 11.5,
+                    lineHeight: 1.5,
+                    fontFamily: "var(--font-mono)",
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-word",
+                    maxHeight: 320,
+                    overflowY: "auto",
+                  }}
+                >
+                  {streamArgsText(streamingTool.args)}
+                </pre>
+              </div>
             )}
 
             {agentRunning && !streamState.streamingMessage && agentPhase && (
