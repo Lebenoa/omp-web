@@ -1,12 +1,10 @@
 "use client";
 
 import { memo, useState, useRef, useEffect, useMemo, type CSSProperties } from "react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/cjs/styles/prism";
 import { MarkdownBody } from "./MarkdownBody";
+import { HighlightedCode } from "@/components/HighlightedCode";
 import { copyText } from "@/lib/clipboard";
 import { useI18n } from "@/hooks/useI18n";
-import { useTheme } from "@/hooks/useTheme";
 import { parseCompactionSummary } from "@/lib/compaction-summary";
 import { getAssistantErrorMessage, isHiddenAssistantBlock } from "@/lib/message-display";
 import { useDisplaySettings } from "@/hooks/useDisplaySettings";
@@ -1407,7 +1405,6 @@ function ConsoleOutputPreview({
   /** Rendered inside a tool card: the card's border replaces the panel's own. */
   inset?: boolean;
 }) {
-  const { isDark } = useTheme();
   const { t } = useI18n();
   const normalizedLines = normalizeCustomPanelLines(output.split(/\r?\n/));
   const outputLines = normalizedLines.length === 1 && normalizedLines[0] === "" ? [] : normalizedLines;
@@ -1440,14 +1437,13 @@ function ConsoleOutputPreview({
     <div className={`shell-output-preview${isError ? " is-error" : ""}${inset ? " is-inset" : ""}`}>
       <div className="shell-command-line">
         <span className="shell-command-prompt" aria-hidden="true">$</span>
-        <SyntaxHighlighter
+        <HighlightedCode
+          code={command || " "}
+          lang="bash"
+          variant="inline"
           className="shell-command-code"
-          language="bash"
-          style={isDark ? vscDarkPlus : vs}
-          PreTag="span"
-          CodeTag="span"
           wrapLongLines
-          customStyle={{
+          style={{
             flex: 1,
             minWidth: 0,
             margin: 0,
@@ -1456,16 +1452,12 @@ function ConsoleOutputPreview({
             overflow: "visible",
             background: "transparent",
             color: "var(--text)",
-            fontFamily: "var(--font-mono)",
             fontSize: 13,
             lineHeight: 1.55,
             whiteSpace: "pre-wrap",
             overflowWrap: "anywhere",
           }}
-          codeTagProps={{ style: { fontFamily: "var(--font-mono)" } }}
-        >
-          {command || " "}
-        </SyntaxHighlighter>
+        />
         {local && <span className="shell-local-label">local</span>}
       </div>
 

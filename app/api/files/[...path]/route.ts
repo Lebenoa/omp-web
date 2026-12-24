@@ -55,6 +55,7 @@ const EXT_TO_LANGUAGE: Record<string, string> = {
   json: "json", jsonl: "json", yaml: "yaml", yml: "yaml",
   toml: "toml", xml: "xml", md: "markdown", mdx: "markdown",
   sh: "bash", bash: "bash", zsh: "bash", fish: "bash",
+  blood: "blood", bend: "bend",
   sql: "sql", graphql: "graphql", gql: "graphql",
   dockerfile: "dockerfile", tf: "hcl", hcl: "hcl",
   env: "bash", gitignore: "bash", txt: "text",
