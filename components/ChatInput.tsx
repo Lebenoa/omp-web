@@ -30,7 +30,7 @@ import { useSendKeybinding } from "@/hooks/useSendKeybinding";
 import { usePopupPlacement } from "@/hooks/usePopupPlacement";
 import { computePopupPlacement, preferredPopupHeight, POPUP_GAP_PX, type PopupSide } from "@/lib/popup-placement";
 import { useI18n } from "@/hooks/useI18n";
-import { PRESET_DEFAULT, PRESET_FULL } from "@/lib/tool-presets";
+import { PRESET_DEFAULT, PRESET_FULL, type ToolPreset } from "@/lib/tool-presets";
 import { VoiceInputButton } from "./VoiceInputButton";
 
 export interface AttachedImage {
@@ -70,7 +70,7 @@ interface Props {
   compactError?: string | null;
   compactResult?: CompactResultInfo | null;
   toolPreset?: "default" | "full";
-  onToolPresetChange?: (preset: "none" | "default" | "full") => void;
+  onToolPresetChange?: (preset: ToolPreset) => void;
   thinkingLevel?: "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   effectiveThinkingLevel?: string;
   onThinkingLevelChange?: (level: "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max") => void;
