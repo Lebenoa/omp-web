@@ -69,7 +69,7 @@ interface Props {
   isCompacting?: boolean;
   compactError?: string | null;
   compactResult?: CompactResultInfo | null;
-  toolPreset?: "none" | "default" | "full";
+  toolPreset?: "default" | "full";
   onToolPresetChange?: (preset: "none" | "default" | "full") => void;
   thinkingLevel?: "auto" | "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   effectiveThinkingLevel?: string;
@@ -114,8 +114,11 @@ export type MentionMatch =
   | { kind: "role"; role: string; sub: string }
   | { kind: "skill"; name: string };
 
-const TOOL_PRESETS = ["off", "default", "full"] as const;
-const TOOL_PRESET_MAP: Record<"off" | "default" | "full", "none" | "default" | "full"> = { off: "none", default: "default", full: "full" };
+const TOOL_PRESETS = ["default", "full"] as const;
+// Restricting to a subset stays (it only narrows the active set); the
+// all-off state is gone — it bypassed omp's own per-action permission
+// policy instead of deferring to it.
+const TOOL_PRESET_MAP: Record<"default" | "full", "default" | "full"> = { default: "default", full: "full" };
 const DEFAULT_TOOL_LABEL = PRESET_DEFAULT.join(" · ");
 const FULL_TOOL_ADDITIONS = PRESET_FULL.filter((name) => !PRESET_DEFAULT.includes(name)).join(" · ");
 const COMPOSITION_END_ENTER_GRACE_MS = 100;
@@ -3049,13 +3052,11 @@ const serverResultInUse = needsServerSearch
                     {TOOL_PRESETS.map((lvl) => {
                       const preset = TOOL_PRESET_MAP[lvl];
                       const isActive = (toolPreset ?? "default") === preset;
-                      const desc = lvl === "off"
-                        ? t("chat.noTools")
-                        : lvl === "default"
-                          ? t("chat.builtInTools", { tools: DEFAULT_TOOL_LABEL })
-                          : t("chat.allBuiltInTools", {
-                            tools: `${DEFAULT_TOOL_LABEL} + ${FULL_TOOL_ADDITIONS}`,
-                          });
+                      const desc = lvl === "default"
+                        ? t("chat.builtInTools", { tools: DEFAULT_TOOL_LABEL })
+                        : t("chat.allBuiltInTools", {
+                          tools: `${DEFAULT_TOOL_LABEL} + ${FULL_TOOL_ADDITIONS}`,
+                        });
                       return (
                         <button
                           key={lvl}

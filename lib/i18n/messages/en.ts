@@ -483,7 +483,6 @@ export const enLocale: LocalePlugin = {
     "chat.shell": "Shell",
     "chat.outputLocal": "output stays local",
     "chat.outputModel": "output sent to model",
-    "chat.noTools": "No tools, read-only",
     "chat.builtInTools": "Core: {tools} · other registered tools stay enabled",
     "chat.allBuiltInTools": "Core: {tools} · other registered tools stay enabled",
     "chat.changeReasoning": "Change reasoning level: {level}",

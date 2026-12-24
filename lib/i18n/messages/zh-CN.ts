@@ -483,7 +483,6 @@ export const zhCNLocale: LocalePlugin = {
     "chat.shell": "Shell",
     "chat.outputLocal": "输出保留在本地",
     "chat.outputModel": "输出发送给模型",
-    "chat.noTools": "不使用工具，仅只读",
     "chat.builtInTools": "核心：{tools} · 其他已注册工具仍保持启用",
     "chat.allBuiltInTools": "核心：{tools} · 其他已注册工具仍保持启用",
     "chat.changeReasoning": "更改推理级别：{level}",
