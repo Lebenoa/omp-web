@@ -1,14 +1,23 @@
 import { NextResponse } from "next/server";
-import { existsSync, mkdirSync } from "fs";
+import { accessSync, constants, existsSync, mkdirSync, statSync } from "fs";
 import path from "path";
-import { allowFileRoot, getAllowedFileRoots, isExistingFilePathAllowed } from "@/lib/file-access";
+import { allowFileRoot } from "@/lib/file-access";
 import { hasJsonContentType, isApiRequestAllowed } from "@/lib/request-security";
 
 export const dynamic = "force-dynamic";
 
 // POST /api/files/new-folder  body: { parent: string; name: string }
-// Creates a folder inside an allowed root and makes it browsable. The name is
-// a single path component: no separators, no "." / "..", must not already exist.
+// Creates a folder inside an existing, writable directory and makes it
+// browsable. The name is a single path component: no separators, no "." /
+// "..", must not already exist.
+//
+// Authorization mirrors the directory picker, not the session root allow-list:
+// the picker lets the user browse and select ANY existing directory as a
+// project (/api/cwd/validate treats any existing dir as selectable), so
+// blocking creation under a merely-visited directory — like the parent of the
+// current project — was an inconsistent wall. The write itself is guarded by
+// existence + directory + fs write-permission checks; the root allow-list
+// still governs /api/files *reads*.
 export async function POST(req: Request) {
   if (!isApiRequestAllowed(req)) {
     return NextResponse.json({ error: "Untrusted API request" }, { status: 403 });
@@ -28,8 +37,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid folder name" }, { status: 400 });
   }
 
-  const allowedRoots = await getAllowedFileRoots();
-  if (!isExistingFilePathAllowed(parent, allowedRoots)) {
+  if (!existsSync(parent)) {
+    return NextResponse.json({ error: "Parent directory does not exist" }, { status: 400 });
+  }
+  let parentStat;
+  try {
+    parentStat = statSync(parent);
+  } catch {
+    return NextResponse.json({ error: "Parent directory is not readable" }, { status: 400 });
+  }
+  if (!parentStat.isDirectory()) {
+    return NextResponse.json({ error: "Parent path is not a directory" }, { status: 400 });
+  }
+  try {
+    accessSync(parent, constants.W_OK);
+  } catch {
     return NextResponse.json({ error: "Access denied" }, { status: 403 });
   }
 
