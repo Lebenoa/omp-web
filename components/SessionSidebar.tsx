@@ -469,6 +469,11 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
   const [customPathOpen, setCustomPathOpen] = useState(false);
   const [customPathError, setCustomPathError] = useState<string | null>(null);
   const [customPathValidating, setCustomPathValidating] = useState(false);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderParent, setNewFolderParent] = useState("");
+  const [newFolderName, setNewFolderName] = useState("");
+  const [newFolderBusy, setNewFolderBusy] = useState(false);
+  const [newFolderError, setNewFolderError] = useState<string | null>(null);
   // Worktree switcher state
   const [worktreeState, setWorktreeState] = useState<WorktreeState | null>(null);
   const [wtDropdownOpen, setWtDropdownOpen] = useState(false);
@@ -823,6 +828,40 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
     setCustomPathError(null);
   }, []);
 
+  const handleNewFolderClick = useCallback(() => {
+    setNewFolderParent(selectedCwd ?? "");
+    setNewFolderName("");
+    setNewFolderError(null);
+    setNewFolderOpen(true);
+  }, [selectedCwd]);
+
+  const commitNewFolder = useCallback(async () => {
+    const parent = newFolderParent.trim();
+    const name = newFolderName.trim();
+    if (!parent || !name || newFolderBusy) return;
+    setNewFolderBusy(true);
+    setNewFolderError(null);
+    try {
+      const res = await fetch("/api/files/new-folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parent, name }),
+      });
+      const data = await res.json().catch(() => ({})) as { path?: string; error?: string };
+      if (!res.ok) {
+        setNewFolderError(res.status === 409 ? t("sidebar.newFolderExists") : (data.error ?? `HTTP ${res.status}`));
+        return;
+      }
+      setNewFolderOpen(false);
+      // Show the created folder in the file tree.
+      setExplorerKey((k) => k + 1);
+    } catch (error) {
+      setNewFolderError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setNewFolderBusy(false);
+    }
+  }, [newFolderParent, newFolderName, newFolderBusy, t]);
+
   const handleCreateWorktree = useCallback(async () => {
     const branch = wtNewBranch.trim();
     if (!branch || wtBusy || !worktreeState) return;
@@ -1022,6 +1061,127 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", overflow: "hidden" }}>
+      {newFolderOpen && (
+        <div
+          role="dialog"
+          aria-label={t("sidebar.newFolder")}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 1000,
+            background: "rgba(0,0,0,0.45)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 24,
+          }}
+          onClick={() => {
+            if (!newFolderBusy) setNewFolderOpen(false);
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "min(440px, 100%)",
+              background: "var(--bg-panel)",
+              border: "1px solid var(--border)",
+              borderRadius: 14,
+              boxShadow: "0 20px 60px -20px rgba(0,0,0,0.5)",
+              padding: "18px 20px 16px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 12,
+            }}
+          >
+            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text)" }}>
+              {t("sidebar.newFolderTitle")}
+            </div>
+            <label style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <span style={{ fontSize: 12, color: "var(--text-muted)", fontWeight: 500 }}>{t("sidebar.newFolderName")}</span>
+              <input
+                autoFocus
+                value={newFolderName}
+                onChange={(e) => setNewFolderName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void commitNewFolder();
+                }}
+                placeholder="new-folder"
+                style={{
+                  background: "var(--bg-hover)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  color: "var(--text)",
+                  fontSize: 13,
+                  fontFamily: "var(--font-mono)",
+                  padding: "7px 10px",
+                  outline: "none",
+                }}
+              />
+            </label>
+            <label style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+              <span style={{ fontSize: 12, color: "var(--text-muted)", fontWeight: 500 }}>{t("sidebar.newFolderParent")}</span>
+              <input
+                value={newFolderParent}
+                onChange={(e) => setNewFolderParent(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void commitNewFolder();
+                }}
+                spellCheck={false}
+                style={{
+                  background: "var(--bg-hover)",
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  color: "var(--text-muted)",
+                  fontSize: 12.5,
+                  fontFamily: "var(--font-mono)",
+                  padding: "7px 10px",
+                  outline: "none",
+                }}
+              />
+            </label>
+            {newFolderError && (
+              <div style={{ fontSize: 12, color: "var(--danger)", wordBreak: "break-word" }}>{newFolderError}</div>
+            )}
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 2 }}>
+              <button
+                type="button"
+                onClick={() => setNewFolderOpen(false)}
+                disabled={newFolderBusy}
+                style={{
+                  background: "none",
+                  border: "1px solid var(--border)",
+                  borderRadius: 8,
+                  color: "var(--text-muted)",
+                  fontSize: 13,
+                  padding: "7px 14px",
+                  cursor: "pointer",
+                }}
+              >
+                {t("sidebar.newFolderCancel")}
+              </button>
+              <button
+                type="button"
+                onClick={() => void commitNewFolder()}
+                disabled={newFolderBusy || !newFolderName.trim() || !newFolderParent.trim()}
+                style={{
+                  background: newFolderBusy || !newFolderName.trim() || !newFolderParent.trim() ? "var(--bg-hover)" : "var(--accent)",
+                  border: "none",
+                  borderRadius: 8,
+                  color: newFolderBusy || !newFolderName.trim() || !newFolderParent.trim() ? "var(--text-dim)" : "#fff",
+                  fontSize: 13,
+                  fontWeight: 600,
+                  padding: "7px 16px",
+                  cursor: newFolderBusy ? "progress" : "pointer",
+                }}
+              >
+                {newFolderBusy ? "…" : t("sidebar.newFolderCreate")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+
       {customPathOpen && (
         <DirectoryPicker
           busy={customPathValidating}
@@ -1166,6 +1326,40 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
         <h2 style={{ margin: 0, flex: 1, color: "var(--text-muted)", fontSize: 13, fontWeight: 600, letterSpacing: "0.01em" }}>
           {t("sidebar.projects")}
         </h2>
+        <div style={{ display: "flex", gap: 6 }}>
+        <button
+          type="button"
+          onClick={handleNewFolderClick}
+          title={t("sidebar.newFolder")}
+          aria-label={t("sidebar.newFolder")}
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            width: 28,
+            height: 28,
+            padding: 0,
+            border: "none",
+            borderRadius: 6,
+            background: "var(--bg-hover)",
+            color: "var(--text-muted)",
+            cursor: "pointer",
+            transition: "background 0.12s, color 0.12s",
+          }}
+          onMouseEnter={(event) => {
+            event.currentTarget.style.background = "var(--bg-selected)";
+            event.currentTarget.style.color = "var(--text)";
+          }}
+          onMouseLeave={(event) => {
+            event.currentTarget.style.background = "var(--bg-hover)";
+            event.currentTarget.style.color = "var(--text-muted)";
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z" />
+            <path d="M12 11v6M9 14h6" />
+          </svg>
+        </button>
         <button
           type="button"
           onClick={handleCustomPathClick}
@@ -1199,6 +1393,7 @@ export function SessionSidebar({ selectedSessionId, selectedRuntimeId, optimisti
             <path d="M15.5 10.5v5M13 13h5" />
           </svg>
         </button>
+        </div>
       </div>
         <label style={{ position: "relative", display: "block", margin: "0 8px 8px" }}>
           <svg
