@@ -2281,6 +2281,15 @@ const serverResultInUse = needsServerSearch
               transition: "border-color 0.15s, background 0.15s, box-shadow 0.15s",
             } as React.CSSProperties}
           >
+          <div
+            style={{
+              position: "relative",
+              flex: 1,
+              minWidth: 0,
+              display: "flex",
+              alignItems: "center",
+            }}
+          >
           <textarea
             ref={textareaRef}
             value={value}
@@ -2326,18 +2335,22 @@ const serverResultInUse = needsServerSearch
             }
             rows={1}
             style={{
+              position: "relative",
+              zIndex: 1,
               flex: 1,
               minWidth: 0,
               width: "100%",
-              background: "none",
+              margin: 0,
+              background: "transparent",
               border: "none",
               outline: "none",
               resize: "none",
-              // While a ghost is shown, the overlay paints the draft so the
-              // textarea only supplies the caret and selection (TUI parity).
+              // Real text on top (zIndex 1); the ghost div paints the same
+              // surface behind it, so typed glyphs cover their ghost copy and
+              // the suggestion shows only past the caret.
               color: "var(--text)",
-              WebkitTextFillColor: ghostVisible ? "transparent" : "var(--text)",
               caretColor: "var(--text)",
+              padding: "2px 0",
               fontSize: 14,
               lineHeight: 1.6,
               fontFamily: "inherit",
@@ -2354,7 +2367,9 @@ const serverResultInUse = needsServerSearch
               style={{
                 position: "absolute",
                 inset: 0,
-                padding: "10px 10px 10px 14px",
+                zIndex: 0,
+                margin: 0,
+                padding: "2px 0",
                 fontSize: 14,
                 lineHeight: 1.6,
                 fontFamily: "inherit",
@@ -2362,12 +2377,14 @@ const serverResultInUse = needsServerSearch
                 pointerEvents: "none",
                 whiteSpace: "pre-wrap",
                 wordBreak: "break-word",
+                color: "var(--text)",
               }}
             >
               {value}
               <span style={{ color: "var(--text-dim)", opacity: 0.75 }}>{ghostSuffix}</span>
             </div>
           )}
+          </div>
 
           {isStreaming ? (
             <div style={{ display: "flex", alignItems: "center", gap: 6, flexShrink: 0, alignSelf: "flex-end" }}>
