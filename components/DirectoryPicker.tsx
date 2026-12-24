@@ -64,6 +64,10 @@ export function DirectoryPicker({ onCancel, onSelect, busy = false, error }: Pro
   const [drives, setDrives] = useState<DirectoryEntry[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [newFolderBusy, setNewFolderBusy] = useState(false);
+  const [newFolderError, setNewFolderError] = useState<string | null>(null);
 
   const navigateTo = useCallback(async (directory?: string) => {
     setLoading(true);
@@ -96,6 +100,34 @@ export function DirectoryPicker({ onCancel, onSelect, busy = false, error }: Pro
   const hasUncommittedPath = pathInput.trim() !== currentPath;
   const canSelect = Boolean(currentPath) && !hasUncommittedPath && !busy;
   const canNavigateUp = Boolean(parentDirectory) || isWindowsDriveRoot(currentPath);
+
+  // Create a folder inside the directory currently being browsed, then
+  // re-list it so the new entry appears right in the tree.
+  const createFolder = useCallback(async () => {
+    const name = newFolderName.trim();
+    if (!currentPath || !name || newFolderBusy) return;
+    setNewFolderBusy(true);
+    setNewFolderError(null);
+    try {
+      const res = await fetch("/api/files/new-folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parent: currentPath, name }),
+      });
+      const data = await res.json().catch(() => ({})) as { error?: string };
+      if (!res.ok) {
+        setNewFolderError(res.status === 409 ? t("directoryPicker.newFolderExists") : (data.error ?? `HTTP ${res.status}`));
+        return;
+      }
+      setNewFolderOpen(false);
+      setNewFolderName("");
+      void navigateTo(currentPath);
+    } catch (cause) {
+      setNewFolderError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setNewFolderBusy(false);
+    }
+  }, [currentPath, newFolderName, newFolderBusy, navigateTo, t]);
 
   if (!portalTarget) return null;
 
@@ -163,7 +195,67 @@ export function DirectoryPicker({ onCancel, onSelect, busy = false, error }: Pro
           >
             {t("directoryPicker.go")}
           </button>
+          <button
+            className="directory-picker-action"
+            type="button"
+            onClick={() => {
+              setNewFolderOpen((open) => !open);
+              setNewFolderError(null);
+            }}
+            disabled={loading || !currentPath}
+            title={t("directoryPicker.newFolder")}
+            aria-label={t("directoryPicker.newFolder")}
+            style={{ width: 36, height: 36, padding: 0, display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, border: newFolderOpen ? "1px solid rgba(37,99,235,0.45)" : "1px solid var(--border)", borderRadius: 6, background: newFolderOpen ? "var(--bg-selected)" : "var(--bg-hover)", color: newFolderOpen ? "var(--accent)" : "var(--text-muted)", cursor: loading || !currentPath ? "default" : "pointer", opacity: loading || !currentPath ? 0.45 : 1 }}
+          >
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z" />
+              <path d="M12 11v6M9 14h6" />
+            </svg>
+          </button>
         </form>
+
+        {newFolderOpen && (
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0, padding: "8px 14px 10px", borderBottom: "1px solid var(--border)" }}>
+            <span style={{ fontSize: 12, color: "var(--text-muted)", whiteSpace: "nowrap", fontFamily: "var(--font-mono)" }}>{currentPath}</span>
+            <input
+              autoFocus
+              value={newFolderName}
+              onChange={(e) => {
+                setNewFolderName(e.target.value);
+                setNewFolderError(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setNewFolderOpen(false);
+                if (e.key === "Enter") void createFolder();
+              }}
+              placeholder={t("directoryPicker.newFolderName")}
+              spellCheck={false}
+              style={{ minWidth: 0, flex: 1, height: 32, padding: "0 10px", border: "1px solid var(--border)", borderRadius: 6, outline: "none", background: "var(--bg-panel)", color: "var(--text)", fontFamily: "var(--font-mono)", fontSize: 12 }}
+            />
+            <button
+              type="button"
+              onClick={() => void createFolder()}
+              disabled={newFolderBusy || !newFolderName.trim()}
+              style={{ minWidth: 64, height: 32, padding: "0 12px", border: 0, borderRadius: 6, background: newFolderBusy || !newFolderName.trim() ? "var(--bg-hover)" : "var(--accent)", color: newFolderBusy || !newFolderName.trim() ? "var(--text-dim)" : "#fff", fontSize: 12.5, fontWeight: 600, cursor: newFolderBusy ? "progress" : newFolderName.trim() ? "pointer" : "default" }}
+            >
+              {newFolderBusy ? "…" : t("directoryPicker.newFolderCreate")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setNewFolderOpen(false);
+                setNewFolderError(null);
+              }}
+              disabled={newFolderBusy}
+              title={t("i18n.cancel")}
+              aria-label={t("i18n.cancel")}
+              style={{ padding: "0 8px", border: 0, background: "none", color: "var(--text-muted)", fontSize: 17, lineHeight: 1, cursor: newFolderBusy ? "default" : "pointer", opacity: newFolderBusy ? 0.5 : 1 }}
+            >
+              ×
+            </button>
+            {newFolderError && <div style={{ fontSize: 11, color: "#dc2626", wordBreak: "break-word", maxWidth: 180 }}>{newFolderError}</div>}
+          </div>
+        )}
 
         <div className="directory-picker-list" style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "8px 10px" }}>
           {loading ? (
