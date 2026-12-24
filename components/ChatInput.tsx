@@ -2328,6 +2328,10 @@ const serverResultInUse = needsServerSearch
             onPaste={handlePaste}
             onScroll={syncGhostScroll}
             placeholder={
+              // An empty draft shows the placeholder — except while a ghost
+              // suggestion is behind the input (the prediction is the prompt
+              // there; the two would overlap on the same line).
+              ghostVisible ? "" :
               isStreaming && (onSteer || onFollowUp)
                 ? t("chat.steerPlaceholder")
                 : isStreaming ? t("chat.agentPlaceholder")
