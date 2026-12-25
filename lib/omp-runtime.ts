@@ -4,6 +4,7 @@ import {
   ModelRegistry,
   Settings,
 } from "@oh-my-pi/pi-coding-agent";
+import { ModelsConfigFile } from "@oh-my-pi/pi-coding-agent/config/models-config";
 import type { AuthStorage } from "@oh-my-pi/pi-coding-agent";
 
 /**
@@ -35,6 +36,13 @@ async function createRuntime(): Promise<OmpRuntime> {
   const authStorage = await discoverAuthStorage(agentDir);
   // Pinning the registry to this exact AuthStorage keeps credential_disabled
   // events flowing to the same instance the routes read from.
+  // SDK bug workaround: the SDK keeps `ModelsConfigFile` as a process-global
+  // singleton whose parse cache survives `new ModelRegistry(...)`. A rebuilt
+  // registry reads the *cached* models.yml in its constructor, records the
+  // current file mtime, and the mtime-gated reload inside `refresh()` then
+  // sees "unchanged" and skips — so edits only apply after a process restart.
+  // Invalidate the shared cache so the fresh registry re-reads the file.
+  ModelsConfigFile.invalidate();
   const modelRegistry = new ModelRegistry(authStorage);
   await modelRegistry.refresh("online-if-uncached");
   return { agentDir, settings, authStorage, modelRegistry };
