@@ -63,6 +63,9 @@ interface Props {
   /** omp's model roles (default/smol/slow/plan/commit/…) with their assignments. */
   modelRoles?: ModelRoleAssignment[];
   onRoleModelChange?: (role: string) => void;
+  /** omp's inline advisor toggle — advisor.enabled: a second model reviews every turn. */
+  advisorEnabled?: boolean;
+  onToggleAdvisor?: (enabled: boolean) => void;
   modelSwitching?: boolean;
   onCompact?: () => void;
   onAbortCompaction?: () => void;
@@ -481,6 +484,7 @@ export const ChatInput = forwardRef<ChatInputHandle, Props>(function ChatInput({
   modelRoles, onRoleModelChange, modelSwitching,
   onCompact, onAbortCompaction, isCompacting, compactError, compactResult, toolPreset, onToolPresetChange,
   thinkingLevel, effectiveThinkingLevel, onThinkingLevelChange, availableThinkingLevels, thinkingLevelMap,
+  advisorEnabled, onToggleAdvisor,
   retryInfo, queuedMessages, inputHistory = [], onRecallQueue,
   editingLabel, onCancelEdit,
   slashCommands, slashCommandsLoading, onLoadSlashCommands,
@@ -2791,6 +2795,39 @@ const serverResultInUse = needsServerSearch
                     );
                   })()}
                 </div>
+            )}
+
+            {onToggleAdvisor && (
+              <button
+                type="button"
+                onClick={() => onToggleAdvisor(!advisorEnabled)}
+                title={advisorEnabled ? t("chat.advisorOn") : t("chat.advisorOff")}
+                aria-label={t("chat.advisorToggle")}
+                aria-pressed={advisorEnabled === true}
+                style={{
+                  flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+                  width: 32, height: 32, padding: 0,
+                  background: "none", border: "none",
+                  borderRadius: 9,
+                  color: advisorEnabled ? "var(--accent)" : "var(--text-muted)",
+                  cursor: "pointer",
+                  opacity: 1,
+                  transition: "background 0.12s, color 0.12s",
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.background = "var(--bg-hover)";
+                  e.currentTarget.style.color = advisorEnabled ? "var(--accent)" : "var(--text)";
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.background = "none";
+                  e.currentTarget.style.color = advisorEnabled ? "var(--accent)" : "var(--text-muted)";
+                }}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              </button>
             )}
           </div>
 

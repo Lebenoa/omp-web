@@ -289,6 +289,51 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
   const { hideThinkingBlock } = useSyncedDisplaySettings(newSessionCwd ?? session?.cwd ?? null);
   const displayOptions = useMemo<DisplayOptions>(() => ({ hideThinking: hideThinkingBlock }), [hideThinkingBlock]);
 
+  // Composer advisor toggle: mirror the `advisor.enabled` setting for the
+  // session's cwd; toggling PATCHes the shared settings object, which the
+  // running session reads per turn.
+  const [advisorEnabled, setAdvisorEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const cwd = session?.cwd ?? null;
+    if (!cwd) {
+      setAdvisorEnabled(null);
+      return;
+    }
+    (async () => {
+      try {
+        const res = await fetch(`/api/settings?cwd=${encodeURIComponent(cwd)}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json() as { fields?: Array<{ path: string; value?: unknown }> };
+        if (cancelled) return;
+        const field = data.fields?.find((f) => f.path === "advisor.enabled");
+        setAdvisorEnabled(field ? field.value === true : false);
+      } catch {
+        // Leave the toggle unset; it just won't show an active state.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.id]);
+
+  const handleToggleAdvisor = useCallback(async (next: boolean) => {
+    const prev = advisorEnabled;
+    setAdvisorEnabled(next);
+    try {
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: "advisor.enabled", value: next }),
+      });
+      if (!res.ok) throw new Error("settings patch failed");
+      const data = await res.json() as { value?: unknown };
+      setAdvisorEnabled(data.value === true);
+    } catch {
+      setAdvisorEnabled(prev ?? false);
+    }
+  }, [advisorEnabled]);
+
   useEffect(() => {
     if (!extensionDialog || soundedExtensionDialogIdRef.current === extensionDialog.id) return;
     soundedExtensionDialogIdRef.current = extensionDialog.id;
@@ -550,6 +595,8 @@ export function ChatWindow({ session, newSessionCwd, onAgentEnd, onAttentionNeed
       compactResult={compactResult}
       toolPreset={toolPreset}
       onToolPresetChange={session || isNew ? handleToolPresetChange : undefined}
+      advisorEnabled={advisorEnabled === true}
+      onToggleAdvisor={session || isNew ? handleToggleAdvisor : undefined}
       thinkingLevel={thinkingLevel}
       effectiveThinkingLevel={effectiveThinkingLevel}
       onThinkingLevelChange={session || isNew ? handleThinkingLevelChange : undefined}
