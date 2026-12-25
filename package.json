@@ -1,6 +1,6 @@
 {
   "name": "@lebenoa/omp-web",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "custom web ui for omp (oh-my-pi) coding agent",
   "homepage": "https://github.com/Lebenoa/omp-web#readme",
   "repository": {
